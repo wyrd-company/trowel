@@ -10,6 +10,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../../.." && pwd)"
 test_dir="${repo_root}/features/test/trowel"
 base_image="${BASE_IMAGE:-ghcr.io/wyrd-company/devcontainers/base:noble}"
+nats_image="$(docker compose --file "${repo_root}/docker-compose.yml" config --images nats)"
 image="${1:-trowel-feature-runtime:test}"
 suffix="${RANDOM}-$$"
 network="trowel-runtime-${suffix}"
@@ -75,7 +76,7 @@ start_container() {
 }
 
 docker network create "${network}" >/dev/null
-docker run --detach --name "${nats}" --network "${network}" nats:2.11-alpine --jetstream >/dev/null
+docker run --detach --name "${nats}" --network "${network}" "${nats_image}" --jetstream >/dev/null
 
 # Standalone: no Ansible Feature, so nothing delays or blocks Trowel.
 build_image "${image}" "${base_image}"

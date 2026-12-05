@@ -112,6 +112,14 @@ creates the stream the example configuration expects, and runs Trowel:
 GITHUB_WEBHOOK_SECRET=change-me docker compose up --build
 ```
 
+### Upgrade the Compose NATS server
+
+Before upgrading an existing Compose stack from NATS 2.11 to 2.15, stop Trowel and NATS and take a cold backup of the `nats-data` volume. Record the exact NATS image and keep the Compose configuration the stack was running. Test the upgrade on a copy of the volume first. Compare the `EVENTS` stream's message count and its durable consumers' acknowledgment positions, and check the NATS logs for consumers whose state was reset or removed. If Trowel recreates a missing durable, `deliver_policy` controls where delivery resumes.
+
+To roll back, stop Trowel and NATS, restore the cold backup into a clean volume, and start the recorded 2.11 image with its pre-upgrade configuration. The backup restores messages and acknowledgments to the point before the upgrade. Keep the upgraded volume to recover any messages written after the backup. The upstream guides cover other configurations and version pairs. [NATS 2.12](https://docs.nats.io/release-notes/upgrade-to-2.12) · [NATS 2.14](https://docs.nats.io/release-notes/upgrade-to-2.14) · [NATS 2.15](https://docs.nats.io/release-notes/upgrade-to-2.15)
+
+The Compose server keeps the unlimited default for consumers per stream, and stream initialization preserves the settings of an existing `EVENTS` stream. If you manage your own NATS server, check its server, account, and stream limits before adding relay destinations. Trowel uses one durable consumer per destination, and NATS 2.15 defaults to 1,000 consumers per stream.
+
 ## Release archive
 
 Each [GitHub release](https://github.com/wyrd-company/trowel/releases) has
