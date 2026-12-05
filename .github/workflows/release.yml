@@ -86,6 +86,7 @@ jobs:
   release:
     name: Build and publish release
     needs: compatibility
+    # A fresh GitHub-hosted VM keeps GoReleaser's tool cache local to this release job.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -112,7 +113,7 @@ jobs:
           scripts/release-notes.sh "$RELEASE_VERSION" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Build and publish GitHub release
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.17.0
