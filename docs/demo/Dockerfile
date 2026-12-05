@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags="-s -w -X github.com/wyrd-company/trowel/internal/app.Version=demo" \
     -o /out/trowel ./cmd/trowel
 
-FROM nats:2.11-alpine AS nats
+FROM nats:2.15-alpine AS nats
 FROM natsio/nats-box:latest AS nats-box
 
 FROM ghcr.io/charmbracelet/vhs:v0.12.1
