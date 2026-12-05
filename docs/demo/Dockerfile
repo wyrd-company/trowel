@@ -13,7 +13,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 FROM nats:2.11-alpine AS nats
 FROM natsio/nats-box:latest AS nats-box
 
-FROM ghcr.io/charmbracelet/vhs:v0.10.0
+FROM ghcr.io/charmbracelet/vhs:v0.12.1
 # The image is bookworm but its sources track "stable", which moved on, so
 # pin them to the image's own release before installing.
 RUN sed -i -e 's/^Suites: stable stable-updates$/Suites: bookworm bookworm-updates/' \
