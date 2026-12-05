@@ -4,7 +4,7 @@ vars:
   VERSION: '{{.VERSION | default "dev"}}'
   IMAGE: ghcr.io/wyrd-company/trowel
   LDFLAGS: -s -w -X github.com/wyrd-company/trowel/internal/app.Version={{.VERSION}}
-  GORELEASER: go run github.com/goreleaser/goreleaser/v2@v2.17.0
+  GORELEASER: go run github.com/goreleaser/goreleaser/v2@v2.20.4
   ACTIONLINT: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   FEATURE_BASE_IMAGE: ghcr.io/wyrd-company/devcontainers/base:noble
   FEATURE_STAGE: .tmp/feature-test
