@@ -11,7 +11,6 @@ import (
 	"go.opentelemetry.io/contrib/exporters/autoexport"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -117,7 +116,7 @@ func (t *Telemetry) setupLogs(ctx context.Context, res *resource.Resource) error
 		return nil
 	}
 	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(exp)), sdklog.WithResource(res))
-	global.SetLoggerProvider(lp)
+	otel.SetLoggerProvider(lp)
 	t.logs = lp
 	t.shutdown = append(t.shutdown, lp.Shutdown)
 	return nil

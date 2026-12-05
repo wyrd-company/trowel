@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -31,11 +30,11 @@ func clearEnv(t *testing.T) {
 	for _, k := range otelEnv {
 		t.Setenv(k, "")
 	}
-	tp, mp, lp, prop := otel.GetTracerProvider(), otel.GetMeterProvider(), global.GetLoggerProvider(), otel.GetTextMapPropagator()
+	tp, mp, lp, prop := otel.GetTracerProvider(), otel.GetMeterProvider(), otel.GetLoggerProvider(), otel.GetTextMapPropagator()
 	t.Cleanup(func() {
 		otel.SetTracerProvider(tp)
 		otel.SetMeterProvider(mp)
-		global.SetLoggerProvider(lp)
+		otel.SetLoggerProvider(lp)
 		otel.SetTextMapPropagator(prop)
 	})
 }
@@ -116,6 +115,8 @@ func TestSetupWithEndpointInstallsEverySignal(t *testing.T) {
 	}
 	if tel.logs == nil {
 		t.Error("logs not installed")
+	} else if otel.GetLoggerProvider() != tel.logs {
+		t.Error("global logger provider was not set to the installed provider")
 	}
 	if len(tel.shutdown) != 2 {
 		t.Errorf("installed %d providers, want metrics and logs", len(tel.shutdown))
