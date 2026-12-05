@@ -57,6 +57,25 @@ jobs:
       - name: Validate repository
         run: task ci
 
+  container:
+    name: Container image health
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Build the image and verify Trowel becomes healthy
+        run: |
+          docker compose up --build --wait --wait-timeout 90
+          container_id=$(docker compose ps -q trowel)
+          docker compose ps trowel
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$container_id")" = healthy
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
   feature:
     name: Devcontainer Feature
     runs-on: ubuntu-latest
