@@ -21,6 +21,8 @@ env:
 jobs:
   publish:
     name: Build and publish the container image
+    # GitHub-hosted ubuntu-latest meets the runner 2.327.1 minimum for
+    # docker/build-push-action v7's Node.js 24 runtime.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -58,7 +60,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
 
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
