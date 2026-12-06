@@ -208,7 +208,8 @@ func TestHTTPDestinationNamesItselfByDisplayURL(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("TEST_BASE", srv.URL)
 	t.Setenv("TEST_HOOK", "s3cret-path")
-	cfg, err := config.Parse([]byte("subjects:\n  - name: s\n    subject: s\n    destinations:\n      - name: api\n        http:\n          url: ${TEST_BASE}/hook/${TEST_HOOK}\n          show: [TEST_BASE]\n"))
+	t.Setenv("TEST_QUERY", "s3cret-query")
+	cfg, err := config.Parse([]byte("subjects:\n  - name: s\n    subject: s\n    destinations:\n      - name: api\n        http:\n          url: ${TEST_BASE}/hook/${TEST_HOOK}?sig=${TEST_QUERY}\n          show: [TEST_BASE]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestHTTPDestinationNamesItselfByDisplayURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := srv.URL + "/hook/${TEST_HOOK}"
+	want := srv.URL + "/hook/${TEST_HOOK}?sig=${TEST_QUERY}"
 	err = d.Deliver(context.Background(), &message.Message{Subject: "s", Headers: http.Header{}, Payload: []byte("x")})
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("error %v does not name %s", err, want)

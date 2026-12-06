@@ -19,6 +19,7 @@ import (
 	"github.com/wyrd-company/trowel/internal/natsconn"
 	"github.com/wyrd-company/trowel/internal/relay"
 	"github.com/wyrd-company/trowel/internal/server"
+	"github.com/wyrd-company/trowel/internal/telemetry"
 	"github.com/wyrd-company/trowel/internal/webhook"
 )
 
@@ -125,6 +126,7 @@ func build(cfg *config.Config, conn *connection, srv *server.Server, log *slog.L
 		routes.Handle(w.Path, h)
 	}
 	g.routes = otelhttp.NewHandler(routes, "webhook",
+		otelhttp.WithTracerProvider(telemetry.WebhookTracerProvider()),
 		// Webhooks usually arrive from outside, so a sender's trace context
 		// is linked rather than adopted as the parent.
 		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),

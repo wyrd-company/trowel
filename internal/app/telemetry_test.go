@@ -97,6 +97,7 @@ func hasMetric(t *testing.T, reader *sdkmetric.ManualReader, name string) bool {
 // trace through JetStream to an HTTP destination, a command, and the
 // dead-letter subject, then checks the metrics each step records.
 func TestTelemetryFollowsAMessageEndToEnd(t *testing.T) {
+	t.Setenv("OTEL_GO_X_HTTP_METRICS_OPTIN", "http.client.request.body.size,http.server.request.body.size,http.server.response.body.size")
 	spans, reader := installTestTelemetry(t)
 
 	var mu sync.Mutex
@@ -136,7 +137,7 @@ func TestTelemetryFollowsAMessageEndToEnd(t *testing.T) {
 	}
 
 	const outside = "4bf92f3577b34da6a3ce929d0e0e4736"
-	if code := e.post("/hooks/a", http.Header{"Traceparent": {"00-" + outside + "-00f067aa0ba902b7-01"}, "Tracestate": {"vendor=opaque"}}); code != http.StatusAccepted {
+	if code := e.post("/hooks/a?custom_signature=webhook-secret", http.Header{"Traceparent": {"00-" + outside + "-00f067aa0ba902b7-01"}, "Tracestate": {"vendor=opaque"}}); code != http.StatusAccepted {
 		t.Fatalf("post status %d", code)
 	}
 	msg, err := dlq.Next(jetstream.FetchMaxWait(15 * time.Second))
@@ -161,6 +162,11 @@ func TestTelemetryFollowsAMessageEndToEnd(t *testing.T) {
 	server := byName["POST /hooks/a"]
 	if len(server) != 1 || server[0].SpanKind() != trace.SpanKindServer {
 		t.Fatalf("server spans %v", server)
+	}
+	for _, kv := range server[0].Attributes() {
+		if strings.Contains(kv.Value.Emit(), "webhook-secret") {
+			t.Errorf("server span attribute %s exposes the query value", kv.Key)
+		}
 	}
 	traceID := server[0].SpanContext().TraceID().String()
 	if traceID == outside {
@@ -244,7 +250,11 @@ func TestTelemetryFollowsAMessageEndToEnd(t *testing.T) {
 	if n := sum(t, reader, "trowel.relay.dead_letters", destination("broken"), outcome("published")); n != 1 {
 		t.Errorf("dead letters published %d", n)
 	}
-	for _, name := range []string{"trowel.relay.delivery.duration", "http.server.request.duration", "http.client.request.duration"} {
+	for _, name := range []string{
+		"trowel.relay.delivery.duration",
+		"http.server.request.duration", "http.client.request.duration",
+		"http.client.request.body.size", "http.server.request.body.size", "http.server.response.body.size",
+	} {
 		if !hasMetric(t, reader, name) {
 			t.Errorf("metric %s not recorded", name)
 		}

@@ -6,7 +6,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
 )
@@ -39,45 +39,78 @@ func RedactURL(raw string) string {
 	return u.String()
 }
 
-// RedactingTracerProvider returns a TracerProvider over the global one
-// whose spans record url.full as display returns it, when url.full is set
-// after the span starts, as HTTP client instrumentation does.
-func RedactingTracerProvider(display func(url string) string) trace.TracerProvider {
-	return redactingProvider{display: display}
+// RedactingTracerProvider rewrites the full URL on outgoing HTTP spans.
+func RedactingTracerProvider(display func(context.Context, string) string) trace.TracerProvider {
+	return redactingProvider{redact: func(ctx context.Context, a attribute.KeyValue) attribute.KeyValue {
+		if a.Key == semconv.URLFullKey {
+			return semconv.URLFull(display(ctx, a.Value.AsString()))
+		}
+		return a
+	}}
+}
+
+// WebhookTracerProvider omits the request query from incoming HTTP spans.
+func WebhookTracerProvider() trace.TracerProvider {
+	return redactingProvider{redact: func(_ context.Context, a attribute.KeyValue) attribute.KeyValue {
+		if a.Key == semconv.URLQueryKey {
+			return attribute.KeyValue{}
+		}
+		return a
+	}}
+}
+
+type redactAttribute func(context.Context, attribute.KeyValue) attribute.KeyValue
+
+func (redact redactAttribute) attributes(ctx context.Context, attrs []attribute.KeyValue) []attribute.KeyValue {
+	out := make([]attribute.KeyValue, 0, len(attrs))
+	for _, a := range attrs {
+		if safe := redact(ctx, a); safe.Valid() {
+			out = append(out, safe)
+		}
+	}
+	return out
 }
 
 type redactingProvider struct {
 	embedded.TracerProvider
-	display func(string) string
+	redact redactAttribute
 }
 
 func (p redactingProvider) Tracer(name string, opts ...trace.TracerOption) trace.Tracer {
-	return redactingTracer{Tracer: otel.GetTracerProvider().Tracer(name, opts...), display: p.display}
+	return redactingTracer{Tracer: otel.GetTracerProvider().Tracer(name, opts...), redact: p.redact}
 }
 
 type redactingTracer struct {
 	trace.Tracer
-	display func(string) string
+	redact redactAttribute
 }
 
 func (t redactingTracer) Start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
-	ctx, span := t.Tracer.Start(ctx, name, opts...)
-	span = redactingSpan{span, t.display}
-	return trace.ContextWithSpan(ctx, span), span
+	// The server instrumentation sets request attributes at span creation.
+	// Filter them before the SDK can pass them to the sampler.
+	cfg := trace.NewSpanStartConfig(opts...)
+	if attrs := cfg.Attributes(); len(attrs) > 0 {
+		opts = []trace.SpanStartOption{
+			trace.WithAttributes(t.redact.attributes(ctx, attrs)...),
+			trace.WithLinks(cfg.Links()...),
+			trace.WithSpanKind(cfg.SpanKind()),
+			trace.WithTimestamp(cfg.Timestamp()),
+		}
+		if cfg.NewRoot() {
+			opts = append(opts, trace.WithNewRoot())
+		}
+	}
+	spanCtx, span := t.Tracer.Start(ctx, name, opts...)
+	span = redactingSpan{Span: span, ctx: ctx, redact: t.redact}
+	return trace.ContextWithSpan(spanCtx, span), span
 }
 
 type redactingSpan struct {
 	trace.Span
-	display func(string) string
+	ctx    context.Context
+	redact redactAttribute
 }
 
 func (s redactingSpan) SetAttributes(kv ...attribute.KeyValue) {
-	out := make([]attribute.KeyValue, len(kv))
-	for i, a := range kv {
-		if a.Key == semconv.URLFullKey {
-			a = semconv.URLFull(s.display(a.Value.AsString()))
-		}
-		out[i] = a
-	}
-	s.Span.SetAttributes(out...)
+	s.Span.SetAttributes(s.redact.attributes(s.ctx, kv)...)
 }

@@ -67,26 +67,43 @@ func newHTTPDestination(cfg *config.HTTP) (*HTTPDestination, error) {
 	if safe == "" {
 		safe = telemetry.RedactURL(cfg.URL)
 	}
-	// The client instrumentation records url.full without userinfo.
 	configured := cfg.URL
 	if u, err := url.Parse(cfg.URL); err == nil {
-		u.User = nil
 		configured = u.String()
 	}
-	display := func(u string) string {
-		if u == configured {
+	display := func(ctx context.Context, u string) string {
+		if ctx.Value(configuredDestinationURL{}) == true {
 			return safe
 		}
 		return telemetry.RedactURL(u)
 	}
+	transport := otelhttp.NewTransport(http.DefaultTransport,
+		otelhttp.WithTracerProvider(telemetry.RedactingTracerProvider(display)),
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return "HTTP " + r.Method }),
+	)
 	return &HTTPDestination{
-		cfg: *cfg,
-		client: &http.Client{Timeout: cfg.Timeout, Transport: otelhttp.NewTransport(http.DefaultTransport,
-			otelhttp.WithTracerProvider(telemetry.RedactingTracerProvider(display)))},
+		cfg:     *cfg,
+		client:  &http.Client{Timeout: cfg.Timeout, Transport: destinationTransport{transport, configured}},
 		signer:  s,
 		now:     time.Now,
 		safeURL: safe,
 	}, nil
+}
+
+type configuredDestinationURL struct{}
+
+type destinationTransport struct {
+	http.RoundTripper
+	configuredURL string
+}
+
+func (t destinationTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	// Match the URL before instrumentation redacts it. A redirect reaches
+	// this transport with its own URL and the original request's context.
+	if r.URL.String() == t.configuredURL {
+		r = r.WithContext(context.WithValue(r.Context(), configuredDestinationURL{}, true))
+	}
+	return t.RoundTripper.RoundTrip(r)
 }
 
 // Deliver sends the payload with relayed headers, static headers, the

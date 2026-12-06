@@ -122,6 +122,8 @@ The OpenTelemetry SDK reads the other standard variables, such as headers
 and timeouts. These variables are read once at startup; a reload does not
 change them. On exit Trowel waits up to 5 seconds to export what it holds.
 
+The scheme in the OTLP endpoint takes precedence over the insecure setting. Use an `https://` endpoint for TLS or an `http://` endpoint for plaintext.
+
 ### Traces
 
 One trace follows a webhook to every destination:
@@ -133,6 +135,8 @@ One trace follows a webhook to every destination:
 | `process <subject>` | consumer | One per delivery attempt per destination |
 | `HTTP <method>` | client | The request to an HTTP destination |
 | `send <dlq_subject>` | producer | The dead-letter publish |
+
+Webhook server spans omit the request query string.
 
 Trowel writes the trace context into the `traceparent` and `baggage`
 headers of each message it publishes, so other JetStream consumers can join
@@ -165,8 +169,16 @@ telemetry backend to view them together.
 | `trowel.relay.dead_letters` | `trowel.relay.name`, `trowel.destination.name`, `trowel.outcome`: `published`, `failed` |
 | `trowel.config.reloads` | `trowel.outcome`: `applied`, `failed` |
 
-Trowel also records the standard `http.server.*` and `http.client.*`
-metrics and the Go runtime metrics.
+Trowel also records HTTP request duration and Go runtime metrics. To include HTTP body sizes, set `OTEL_GO_X_HTTP_METRICS_OPTIN` to a comma-separated list of the metrics you need.
+
+```bash
+export OTEL_GO_X_HTTP_METRICS_OPTIN=http.client.request.body.size,http.server.request.body.size,http.server.response.body.size
+export OTEL_GO_X_HTTP_METRIC_ATTRIBUTES_OPTIN=url.scheme
+```
+
+The second setting enables the `url.scheme` attribute on HTTP client metrics. Use `http.route` to group HTTP server metrics by the matched route. Those metrics omit `server.address` and `server.port`.
+
+Use the `go.*` runtime metrics in dashboards and alerts. The old `process.runtime.go.*` metrics and the `OTEL_GO_X_DEPRECATED_RUNTIME_METRICS` switch are no longer available.
 
 ### Logs
 
