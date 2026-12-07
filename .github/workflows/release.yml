@@ -140,5 +140,7 @@ jobs:
         with:
           name: package-release-manifest
           path: dist/release-manifest.json
+          # Keep the named ZIP that the submission workflow extracts.
+          archive: true
           if-no-files-found: error
           retention-days: 90

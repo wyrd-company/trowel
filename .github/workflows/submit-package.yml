@@ -83,6 +83,9 @@ jobs:
           path: handoff
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.release_run.outputs.run_id }}
+          skip-decompress: false
+          # Fail before submitting if the downloaded archive's digest differs.
+          digest-mismatch: error
 
       - name: Verify retained handoff identity
         shell: bash
