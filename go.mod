@@ -2,7 +2,7 @@ module github.com/wyrd-company/trowel
 
 go 1.27.1
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/blues/jsonata-go v1.5.4
