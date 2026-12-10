@@ -7,10 +7,10 @@ toolchain go1.27.4
 require (
 	github.com/blues/jsonata-go v1.5.4
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/nats-io/jwt/v2 v2.8.3
+	github.com/nats-io/jwt/v2 v2.9.1
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/nats-io/nats.go v1.56.0
-	github.com/nats-io/nkeys v0.4.18
+	github.com/nats-io/nkeys v0.5.1
 	github.com/openbao/openbao/api/v2 v2.7.1
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
 	go.opentelemetry.io/contrib/exporters/autoexport v0.73.0
