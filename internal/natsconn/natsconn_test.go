@@ -1,6 +1,7 @@
 package natsconn
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/nats-io/jwt/v2"
@@ -25,5 +26,12 @@ func TestCredsOptionParsesCredentialsFileContents(t *testing.T) {
 	}
 	if _, err := credsOption("not a credentials file"); err == nil {
 		t.Fatal("expected an error for malformed credentials")
+	}
+	if _, err := credsOption(string(seed)); err == nil {
+		t.Fatal("expected an error for a seed without a JWT")
+	}
+	badSeed := bytes.Replace(creds, seed, []byte("not-a-seed"), 1)
+	if _, err := credsOption(string(badSeed)); err == nil {
+		t.Fatal("expected an error for a valid JWT with a malformed seed")
 	}
 }
