@@ -13,7 +13,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 FROM nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523 AS nats
 FROM natsio/nats-box:latest AS nats-box
 
-FROM ghcr.io/charmbracelet/vhs:v2.0.0@sha256:7aeb3b71e4bb872e0177b6945a622c252ee9ced46b7a0007ede1b96c557799ca
+FROM ghcr.io/charmbracelet/vhs:v2.0.1@sha256:fa3ee7d3a83ff04336b62cb9071ba81ad6a8ef3f55942d15b3d3cc40252b961c
 # Keep APT on the image's Debian release when the stable alias moves.
 RUN . /etc/os-release \
     && sed -i -e "s/^Suites: stable stable-updates$/Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates/" \
