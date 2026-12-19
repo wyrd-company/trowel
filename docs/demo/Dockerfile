@@ -23,5 +23,6 @@ RUN . /etc/os-release \
     && apt-get install -y --no-install-recommends curl jq openssl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/trowel /usr/local/bin/trowel
+# The statically linked NATS server runs in Debian without the Alpine libraries.
 COPY --from=nats /usr/local/bin/nats-server /usr/local/bin/nats-server
 COPY --from=nats-box /usr/local/bin/nats /usr/local/bin/nats
