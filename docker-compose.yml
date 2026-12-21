@@ -17,7 +17,7 @@ services:
   # Creates the stream the example config expects. Replace with your own
   # stream management in real deployments; the relay never creates streams.
   nats-init:
-    image: natsio/nats-box:latest
+    image: natsio/nats-box:latest@sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f
     depends_on:
       nats:
         condition: service_healthy
