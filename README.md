@@ -36,20 +36,20 @@ Flags and environment:
 | `-config`, `TROWEL_CONFIG` | Path to the YAML config | `config.yml` |
 | `-validate` | Load and validate the config, then exit | |
 | `TROWEL_LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` |
-| `OTEL_*` | OpenTelemetry traces, metrics, and logs, such as `OTEL_EXPORTER_OTLP_ENDPOINT`. See [`docs/user/operations.md`](docs/user/operations.md#telemetry). | nothing exported |
+| `OTEL_*` | OpenTelemetry traces, metrics, and logs, such as `OTEL_EXPORTER_OTLP_ENDPOINT`. See [`docs/user/monitor-and-handle-dead-letters.md`](docs/user/monitor-and-handle-dead-letters.md). | nothing exported |
 
-Snippets in a `conf.d` directory beside the config, such as `/etc/trowel/conf.d`, add webhooks and relays without editing it; see [`docs/user/configuration.md`](docs/user/configuration.md#snippets). Trowel reloads the config when the file or a snippet changes and on `SIGHUP`, and keeps the running config when the new one fails. See [`docs/user/operations.md`](docs/user/operations.md#reload).
+Snippets in a `conf.d` directory beside the config, such as `/etc/trowel/conf.d`, add webhooks and relays without editing it; see [`docs/user/configure-snippets-and-reload.md`](docs/user/configure-snippets-and-reload.md). Trowel reloads the config when the file or a snippet changes and on `SIGHUP`, and keeps the running config when the new one fails. See [`docs/user/how-reload-and-snippets-work.md`](docs/user/how-reload-and-snippets-work.md).
 
-Endpoints: `/healthz` (process up), `/readyz` (NATS connected and consumers running), plus every configured webhook path. Health is served on the same listener.
+Endpoints: `/healthz` (process up), `/readyz` (startup/shutdown lifecycle flag: `200` after initial startup finishes, does not flip on rejected reloads or later NATS disconnects), plus every configured webhook path. Health is served on the same listener. See [`docs/user/reference/command-line-and-endpoints.md`](docs/user/reference/command-line-and-endpoints.md).
 
-Secrets can be inline, read from files, or read from OpenBao or Vault over https or a unix socket at startup and on reload. See [`docs/user/secrets.md`](docs/user/secrets.md), [`docs/user/configuration.md`](docs/user/configuration.md), and the annotated [`config.example.yml`](config.example.yml).
+Secrets can be inline, read from files, or read from OpenBao or Vault over https or a unix socket at startup and on reload. See [`docs/user/configure-secrets.md`](docs/user/configure-secrets.md), [`docs/user/reference/configuration-reference.md`](docs/user/reference/configuration-reference.md), and the annotated [`config.example.yml`](config.example.yml).
 
 ## Install
 
 - APT, RPM, and AUR (`trowel-bin`) packages from [repo.wyrd.foo](https://repo.wyrd.foo), with a systemd unit. See [`docs/user/install.md`](docs/user/install.md).
 - Container image `ghcr.io/wyrd-company/trowel`.
 - Release archives and checksums on [GitHub releases](https://github.com/wyrd-company/trowel/releases).
-- Devcontainer Feature `ghcr.io/wyrd-company/trowel-features/trowel`, which runs Trowel under s6-overlay. See [`docs/user/devcontainer.md`](docs/user/devcontainer.md). Its source is [`features/`](features).
+- Devcontainer Feature `ghcr.io/wyrd-company/trowel-features/trowel`, which runs Trowel under s6-overlay. See [`docs/user/run-in-a-dev-container.md`](docs/user/run-in-a-dev-container.md). Its source is [`features/`](features).
 
 ## Development
 
@@ -66,7 +66,7 @@ The end-to-end test starts an embedded NATS server. The OpenBao tests run a real
 
 Feature tests need Docker and the [devcontainer CLI](https://github.com/devcontainers/cli): `task feature:test` and `task feature:runtime` install a binary built from the checkout. The Ansible Feature is not published yet, so `task feature:test` copies the Feature to `.tmp/feature-test` without `installsAfter` entries that do not resolve, and an `ansible-setup` fixture in `features/test/trowel/trowel-ansible-setup/` stands in for it.
 
-`task demo` records `docs/user/assets/demo.gif` from [`docs/demo/demo.tape`](docs/demo/demo.tape) with vhs in Docker.
+`task demo` records the documentation captures in `docs/user/assets/` (`demo.gif`, `reload.gif`, `secrets-rotation.gif`, `dlq-replay.gif`, `install-and-start.gif`, `devcontainer-service.gif`, and `validate-ready.png`) from the tapes under [`docs/demo/`](docs/demo) with vhs in Docker. `task docs:generate` regenerates `docs/user/reference/` and `docs/user/examples/config.example.yml`, and `task docs:check` checks generated drift, links, examples, and asset usage.
 
 ## Releases
 
