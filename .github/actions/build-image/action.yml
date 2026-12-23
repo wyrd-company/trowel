@@ -34,6 +34,13 @@ runs:
         metadata="$(mktemp)"
         trap 'rm -f "$metadata"' EXIT
         docker buildx build --platform linux/amd64,linux/arm64 \
-          --build-arg "VERSION=$VERSION" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+          --build-arg "VERSION=$VERSION" \
+          --label "org.opencontainers.image.title=trowel" \
+          --label "org.opencontainers.image.description=Relay HTTP webhooks into NATS JetStream and JetStream messages back out" \
+          --label "org.opencontainers.image.url=https://github.com/$GITHUB_REPOSITORY" \
+          --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+          --label "org.opencontainers.image.version=$VERSION" \
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+          --label "org.opencontainers.image.licenses=Apache-2.0" \
           --tag "$IMAGE:$TAG" --push --metadata-file "$metadata" .
         jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata" > "$DIGEST_FILE"
