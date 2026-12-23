@@ -63,7 +63,8 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutated := strings.Replace(string(orig), `envOr("TROWEL_CONFIG", "config.yml")`, `envOr("CUSTOM_TROWEL_CFG", "trowel.yaml")`, 1)
-	mutated = strings.Replace(mutated, `fs.Bool("validate", false,`, `fs.Bool("check", false,`, 1)
+	mutated = strings.Replace(mutated, `validate := fs.Bool("validate", false,`, `_ = fs.Bool("verbose", false, "verbose logging")
+	validate := fs.Bool("check", false,`, 1)
 	mutated = strings.Replace(mutated, `os.Getenv("TROWEL_LOG_LEVEL")`, `os.Getenv("TROWEL_LOG_VERBOSITY")`, 1)
 	mutated = strings.Replace(mutated, `return slog.LevelInfo`, `return slog.LevelWarn`, 1)
 	if mutated == string(orig) {
@@ -90,7 +91,7 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 	}
 	cliBody := string(cliBytes)
 	for _, want := range []string{
-		"trowel [-config PATH] [-check]",
+		"trowel [-config PATH] [-verbose] [-check]",
 		"Clean shutdown or valid configuration (`-check`).",
 		"| `TROWEL_LOG_VERBOSITY` | `debug`, `warn`, `error` | `warn` |",
 	} {
@@ -170,8 +171,8 @@ func TestReadyzStatusPropagatesToBehaviorColumn(t *testing.T) {
 	if strings.Contains(body, "`503 not ready`") {
 		t.Fatalf("GET /readyz behavior column retained hardcoded 503")
 	}
-	if !strings.Contains(body, "| `PUT <webhooks[].path>` |") || !strings.Contains(body, "Request method was not `PUT` (response sets `Allow: PUT`).") {
-		t.Fatalf("expected webhook method PUT in route and Allow text")
+	if !strings.Contains(body, "| `PUT <webhooks[].path>` |") || !strings.Contains(body, "Request method was not `PUT` (response sets `Allow: PUT`).") || !strings.Contains(body, "`PUT <path>` (server)") {
+		t.Fatalf("expected webhook method PUT in route, Allow text, and server span name")
 	}
 	if !strings.Contains(body, "| `X-Relay-Subject` |") {
 		t.Fatalf("expected X-Relay-Subject in outbound HTTP contract")

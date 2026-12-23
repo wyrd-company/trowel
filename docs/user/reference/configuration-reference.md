@@ -16,8 +16,10 @@ Trowel loads one primary YAML file and optional snippet files from the `conf.d` 
 | 2 | `TROWEL_CONFIG` | Environment variable | Selects the primary configuration file path when `-config` is omitted. |
 | 3 | `config.yml` | Built-in default | Default primary configuration file path when neither `-config` nor `TROWEL_CONFIG` is set. |
 | 4 | `<config dir>/conf.d/*.yml`, `*.yaml` | Snippet directory | Loaded after the primary file in lexical filename order (dot-prefixed names and non-regular files are ignored; symlinks to regular files are followed). `webhooks` and `subjects` lists are appended in load order; `server`, `nats`, and `vault` may each be set in only one file. |
-| 5 | `${NAME}` references | Load-time environment expansion | Expanded across every YAML scalar value in the primary file and snippets at load time from Trowel's process environment. An unset variable fails validation. |
-| 6 | `*_file` and `*_vault` fields | Startup and reload secret resolution | Read at startup before connecting to NATS and again on every reload (`*_file` trims surrounding whitespace; `*_vault` reads KV v2 fields from OpenBao or Vault). Mutually exclusive with each other and with inline values. |
+| 5 | `${NAME}` references | Load-time environment expansion | Expanded across every YAML scalar value in the primary file and snippets at load time from Trowel's process environment. An unset variable fails validation (`-validate` checks YAML structure and `${NAME}` expansion only; it does not read `*_file` or `*_vault` secrets). |
+| 6 | `*_vault` fields | Startup and reload Vault resolution | Resolved from OpenBao or Vault KV v2 at startup and on every reload before connecting to NATS (mutually exclusive with inline values and `*_file`). |
+| 7 | `nats.creds_file` | NATS connection credentials | Read when establishing or reconnecting the NATS connection (mutually exclusive with `nats.creds_vault`). |
+| 8 | Webhook and destination `*_file` fields | Handler and signer construction | Read when building webhook handlers and outbound signers after connecting to NATS, and again on every reload (surrounding whitespace trimmed; mutually exclusive with inline values and `*_vault`). |
 
 For step-by-step configuration workflows, see [Manage snippets and hot reload](../configure-snippets-and-reload.md) and [Configure secrets](../configure-secrets.md). For how merging and reload work, see [How reload and snippets work](../how-reload-and-snippets-work.md).
 
@@ -32,7 +34,7 @@ Every sample configuration below is validated by `task docs:check` against Trowe
 
 ## Top-level keys
 
-Config is the root of the YAML configuration file.
+Config is the root of the YAML configuration file. A valid merged configuration must define at least one entry in webhooks or subjects.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -110,9 +112,9 @@ Webhook relays HTTP POST requests to a NATS subject.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | none | Path is the inbound HTTP route (POST only); must start with / and be unique across all files. Required. |
+| `path` | `string` | none | Path is the inbound HTTP route (POST only); must start with /, be a valid Go http.ServeMux pattern, not conflict with another webhook or /healthz or /readyz, and be unique across all files. Required. |
 | `subject` | `string` | none | Subject is the NATS subject template expanded after transforms using {headers.Name} and {payload.path}. Required. |
-| `max_body_bytes` | `integer` | `10485760` (10 MiB) | MaxBodyBytes is the maximum accepted request body size in bytes; larger requests receive 413. |
+| `max_body_bytes` | `integer` | `10485760` (10 MiB) | MaxBodyBytes is the maximum accepted request body size in bytes; must be positive (negative values fail validation, and 0 or omitted uses the default); larger requests receive 413. |
 | `message_id_header` | `string` | none | MessageIDHeader names an inbound HTTP header copied to Nats-Msg-Id for JetStream deduplication. |
 | `transform` | `Transform` | none | Transform holds optional JSONata expressions applied before subject expansion and publishing. |
 | `verify` | `Verify` | none | Verify selects an inbound request verification strategy. Omit to accept unverified requests. |

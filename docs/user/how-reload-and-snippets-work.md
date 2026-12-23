@@ -11,7 +11,7 @@ When Trowel reads `<config>` and `<config dir>/conf.d/*.yml` (and `*.yaml`) in l
 
 - **`webhooks` and `subjects` append across files.** Each file contributes its own entries in load order, while duplicate webhook paths or relay names across any two files fail validation just as they would inside one file.
 - **`server`, `nats`, and `vault` belong to one file only.** Setting any of these top-level sections in two files fails validation and names both files, preventing silent overrides between host configuration and snippets.
-- **Each file is parsed and expanded independently.** YAML anchors do not cross file boundaries, and any syntax or validation error identifies the exact snippet file. Dot-prefixed files (such as editor swap files) and non-regular entries are ignored, while symlinks to regular files are followed. A missing `conf.d` directory is treated as empty, whereas an unreadable or non-directory `conf.d` is an error.
+- **Each file is parsed and expanded independently.** YAML anchors do not cross file boundaries. Per-file YAML syntax, unknown-field, and `${NAME}` expansion errors identify the exact snippet file, and single-owner section conflicts (`server`, `nats`, `vault`) name both conflicting files. Cross-file merged validation errors (such as duplicate webhook paths or relay names) report the merged list index and offending value (for example `webhooks[1]: duplicate path "/orders"`). Dot-prefixed files (such as editor swap files) and non-regular entries are ignored, while symlinks to regular files are followed. A missing `conf.d` directory is treated as empty, whereas an unreadable or non-directory `conf.d` is an error.
 
 ## How atomic generation reload works
 

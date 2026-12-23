@@ -43,7 +43,7 @@ trowel [-config PATH] [-validate]
 | Exit `1` | Telemetry setup, OpenBao or Vault resolution, startup, or runtime failure. |
 | Exit `2` | Invalid command-line flags or configuration load/validation error. |
 | `SIGHUP` | Reloads the configuration file, `conf.d` snippets, and `*_file`/`*_vault` secrets even when file contents did not change. |
-| `SIGINT`, `SIGTERM` | Stops accepting HTTP requests, drains consumers and NATS connections, flushes telemetry (up to 5s), and exits `0`. |
+| `SIGINT`, `SIGTERM` | Stops accepting HTTP requests, stops consumers and cancels in-flight delivery contexts (so an active HTTP or command delivery can be interrupted, unlike hot reload which lets replaced generations finish in-flight deliveries), drains the HTTP server and NATS connections, flushes telemetry (up to 5s), and exits `0`. |
 
 ## HTTP endpoints
 
@@ -82,11 +82,14 @@ HTTP destinations send the message payload as the request body (following redire
 
 ## Command destination environment contract
 
+Command destinations inherit Trowel's process environment (`os.Environ()`), then append configured `command.env` entries, `RELAY_SUBJECT`, and `<env_prefix><HEADER_NAME>` entries in that order (later entries override earlier ones). Before starting the child, Trowel strips any inherited or `command.env`-configured `TRACEPARENT`, `TRACESTATE`, and `BAGGAGE` variables and injects replacements only when the active trace or baggage context supplies them (otherwise those variables are absent).
+
 | Variable | Value |
 | --- | --- |
+| Process environment & `command.env` | Inherited Trowel environment variables followed by static `command.env` overrides. |
 | `RELAY_SUBJECT` | Full NATS subject of the delivered message. |
-| `<env_prefix><HEADER_NAME>` | Each relayed message header, with the header name upper-cased and non-alphanumeric characters replaced by `_` (default prefix `RELAY_HEADER_`). |
-| `TRACEPARENT`, `TRACESTATE`, `BAGGAGE` | W3C trace context for the current delivery attempt, overriding inherited or `command.env` values. |
+| `<env_prefix><HEADER_NAME>` | Each relayed message header (after transport and configured static-verification header filtering), with the header name upper-cased, non-alphanumeric characters replaced by `_`, repeated header values joined by `, `, and default prefix `RELAY_HEADER_`. |
+| `TRACEPARENT`, `TRACESTATE`, `BAGGAGE` | W3C trace context injected only when present on the active delivery context; inherited or `command.env` values for these names are always removed first. |
 
 ## Dead-letter headers
 

@@ -215,7 +215,7 @@ product: trowel
 
 ## Architecture
 
-Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd-company/trowel/blob/main/docs/design/spec.yml), bad [other repo design doc](https://github.com/wyrd-company/wyrd.foo/blob/main/docs/technical-designs/publishing.yml), bad [same-repo github user doc](https://github.com/wyrd-company/trowel/blob/main/docs/user/install.md#missing), bad [fragment](tutorial.md#nonexistent), good [public docs](https://docs.nats.io/nats-concepts/jetstream), good [external product github user doc](https://github.com/wyrd-company/other/blob/main/docs/user/overview.md).
+Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd-company/trowel/blob/main/docs/design/spec.yml), bad [other repo design doc](https://github.com/wyrd-company/wyrd.foo/blob/main/docs/technical-designs/publishing.yml), bad [same-repo github user doc](https://github.com/wyrd-company/trowel/blob/main/docs/user/install.md#missing), bad [mixed-case repo github user doc](https://github.com/wyrd-company/Trowel/blob/main/docs/user/install.md#missing), bad [fragment](tutorial.md#nonexistent), good [public docs](https://docs.nats.io/nats-concepts/jetstream), good [external product github user doc](https://github.com/wyrd-company/other/blob/main/docs/user/overview.md).
 `
 	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -229,6 +229,7 @@ Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd
 	assertContains(t, problems, "trowel/blob/main/docs/design/spec.yml points into the design documents")
 	assertContains(t, problems, "wyrd.foo/blob/main/docs/technical-designs/publishing.yml points into the design documents")
 	assertContains(t, problems, "trowel/blob/main/docs/user/install.md#missing uses a full GitHub URL for a same-product user docs page")
+	assertContains(t, problems, "Trowel/blob/main/docs/user/install.md#missing uses a full GitHub URL for a same-product user docs page")
 	assertContains(t, problems, "names a heading tutorial.md does not have")
 	for _, p := range problems {
 		if strings.Contains(p, "docs.nats.io") || strings.Contains(p, "wyrd-company/other") {
@@ -272,12 +273,16 @@ func TestCheckRejectsInvalidNestedExampleYAML(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(nestedDir, "bad.yml"), []byte("unknown_field: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "invalid-root.yml"), []byte("unknown_root_field: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	problems, _, err := check(dir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertContains(t, problems, "examples/nested/bad.yml: invalid configuration")
+	assertContains(t, problems, "invalid-root.yml: invalid configuration")
 }
 
 func TestCheckValidatesSmartypantsDuplicateAndChangelogHeadings(t *testing.T) {

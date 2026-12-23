@@ -153,7 +153,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	b.WriteString("| Exit `1` | Telemetry setup, OpenBao or Vault resolution, startup, or runtime failure. |\n")
 	b.WriteString("| Exit `2` | Invalid command-line flags or configuration load/validation error. |\n")
 	b.WriteString("| `SIGHUP` | Reloads the configuration file, `conf.d` snippets, and `*_file`/`*_vault` secrets even when file contents did not change. |\n")
-	b.WriteString("| `SIGINT`, `SIGTERM` | Stops accepting HTTP requests, drains consumers and NATS connections, flushes telemetry (up to 5s), and exits `0`. |\n\n")
+	b.WriteString("| `SIGINT`, `SIGTERM` | Stops accepting HTTP requests, stops consumers and cancels in-flight delivery contexts (so an active HTTP or command delivery can be interrupted, unlike hot reload which lets replaced generations finish in-flight deliveries), drains the HTTP server and NATS connections, flushes telemetry (up to 5s), and exits `0`. |\n\n")
 
 	b.WriteString("## HTTP endpoints\n\n")
 	b.WriteString("Health endpoints are served on the same `server.listen` listener as configured webhook paths.\n\n")
@@ -230,11 +230,13 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	b.WriteString("| `traceparent`, `tracestate`, `baggage` | W3C trace context injected by OpenTelemetry HTTP transport instrumentation. |\n\n")
 
 	b.WriteString("## Command destination environment contract\n\n")
+	b.WriteString("Command destinations inherit Trowel's process environment (`os.Environ()`), then append configured `command.env` entries, `RELAY_SUBJECT`, and `<env_prefix><HEADER_NAME>` entries in that order (later entries override earlier ones). Before starting the child, Trowel strips any inherited or `command.env`-configured `TRACEPARENT`, `TRACESTATE`, and `BAGGAGE` variables and injects replacements only when the active trace or baggage context supplies them (otherwise those variables are absent).\n\n")
 	b.WriteString("| Variable | Value |\n")
 	b.WriteString("| --- | --- |\n")
+	b.WriteString("| Process environment & `command.env` | Inherited Trowel environment variables followed by static `command.env` overrides. |\n")
 	b.WriteString("| `RELAY_SUBJECT` | Full NATS subject of the delivered message. |\n")
-	b.WriteString("| `<env_prefix><HEADER_NAME>` | Each relayed message header, with the header name upper-cased and non-alphanumeric characters replaced by `_` (default prefix `RELAY_HEADER_`). |\n")
-	b.WriteString("| `TRACEPARENT`, `TRACESTATE`, `BAGGAGE` | W3C trace context for the current delivery attempt, overriding inherited or `command.env` values. |\n\n")
+	b.WriteString("| `<env_prefix><HEADER_NAME>` | Each relayed message header (after transport and configured static-verification header filtering), with the header name upper-cased, non-alphanumeric characters replaced by `_`, repeated header values joined by `, `, and default prefix `RELAY_HEADER_`. |\n")
+	b.WriteString("| `TRACEPARENT`, `TRACESTATE`, `BAGGAGE` | W3C trace context injected only when present on the active delivery context; inherited or `command.env` values for these names are always removed first. |\n\n")
 
 	b.WriteString("## Dead-letter headers\n\n")
 	b.WriteString("When a message exhausts `max_deliver` or fails a relay transform and `dlq_subject` is set, Trowel attempts a best-effort publish of the original payload to `dlq_subject` with these headers, then terminates the message even if the dead-letter publish fails (so a full or unavailable DLQ cannot stall the consumer):\n\n")
@@ -283,7 +285,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	}
 	b.WriteString("\n")
 
-	b.WriteString("Trowel also emits `go.*` runtime metrics and `otelhttp` HTTP server/client request duration metrics. Server HTTP spans omit query strings, and spans follow one trace across `POST <path>` (server), `send <subject template>` (producer), `process <subject>` (consumer), `HTTP <method>` (client), and `send <dlq_subject>` (producer). For setup and central/satellite tracing, see [Export telemetry and replay dead letters](../monitor-and-handle-dead-letters.md) and [Delivery guarantees, dead letters, and telemetry](../delivery-and-telemetry.md).\n")
+	fmt.Fprintf(b, "Trowel also emits `go.*` runtime metrics and `otelhttp` HTTP server/client request duration metrics. Server HTTP spans omit query strings, and spans follow one trace across `%s <path>` (server), `send <subject template>` (producer), `process <subject>` (consumer), `HTTP <method>` (client), and `send <dlq_subject>` (producer). For setup and central/satellite tracing, see [Export telemetry and replay dead letters](../monitor-and-handle-dead-letters.md) and [Delivery guarantees, dead letters, and telemetry](../delivery-and-telemetry.md).\n", webhookMethod)
 
 	return b.Bytes(), nil
 }
@@ -313,12 +315,36 @@ func parseAppSource(filename string) (appMeta, error) {
 	var meta appMeta
 	var levels []string
 	var parseErr error
+	boolVarToFlag := map[string]string{}
+	var validateCandidates []string
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		if parseErr != nil {
 			return false
 		}
 		switch x := n.(type) {
+		case *ast.AssignStmt:
+			if len(x.Lhs) == 1 && len(x.Rhs) == 1 {
+				if id, ok := x.Lhs[0].(*ast.Ident); ok {
+					if call, ok := x.Rhs[0].(*ast.CallExpr); ok {
+						if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Bool" && len(call.Args) == 3 {
+							if fsID, ok := sel.X.(*ast.Ident); ok && fsID.Name == "fs" {
+								if flagName, ok := stringLit(call.Args[0]); ok {
+									boolVarToFlag[id.Name] = flagName
+								}
+							}
+						}
+					}
+				}
+			}
+		case *ast.IfStmt:
+			if star, ok := x.Cond.(*ast.StarExpr); ok {
+				if id, ok := star.X.(*ast.Ident); ok {
+					if flagName, ok := boolVarToFlag[id.Name]; ok && blockExitsZeroWithConfigValid(x.Body) {
+						validateCandidates = append(validateCandidates, flagName)
+					}
+				}
+			}
 		case *ast.CallExpr:
 			sel, ok := x.Fun.(*ast.SelectorExpr)
 			if !ok {
@@ -381,9 +407,6 @@ func parseAppSource(filename string) (appMeta, error) {
 						def = "`" + bIdent.Name + "`"
 					}
 					meta.flags = append(meta.flags, cliFlag{name: name, kind: "bool", def: def, desc: desc})
-					if meta.validateFlag == "" {
-						meta.validateFlag = name
-					}
 				default:
 					parseErr = fmt.Errorf("%s: unsupported flag registration fs.%s; extend internal/docgen/cli.go to document it", filename, sel.Sel.Name)
 					return false
@@ -443,9 +466,10 @@ func parseAppSource(filename string) (appMeta, error) {
 	if meta.configFlag == "" || meta.configEnv == "" || meta.configDefault == "" {
 		return appMeta{}, fmt.Errorf("config flag metadata not found in %s", filename)
 	}
-	if meta.validateFlag == "" {
-		return appMeta{}, fmt.Errorf("validation bool flag not found in %s", filename)
+	if len(validateCandidates) != 1 {
+		return appMeta{}, fmt.Errorf("expected exactly 1 validation bool branch returning 0 in %s, found %d (%v)", filename, len(validateCandidates), validateCandidates)
 	}
+	meta.validateFlag = validateCandidates[0]
 	if meta.logLevelEnv == "" {
 		return appMeta{}, fmt.Errorf("log level environment variable not found in logLevel() in %s", filename)
 	}
@@ -471,6 +495,30 @@ func parseAppSource(filename string) (appMeta, error) {
 	}
 	meta.logLevels = orderedLevels
 	return meta, nil
+}
+
+func blockExitsZeroWithConfigValid(body *ast.BlockStmt) bool {
+	if body == nil {
+		return false
+	}
+	returnsZero := false
+	mentionsConfigValid := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.ReturnStmt:
+			if len(x.Results) == 1 {
+				if lit, ok := x.Results[0].(*ast.BasicLit); ok && lit.Kind == token.INT && lit.Value == "0" {
+					returnsZero = true
+				}
+			}
+		case *ast.BasicLit:
+			if s, ok := stringLit(x); ok && strings.Contains(strings.ToLower(s), "config valid") {
+				mentionsConfigValid = true
+			}
+		}
+		return true
+	})
+	return returnsZero && mentionsConfigValid
 }
 
 func formatSynopsis(flags []cliFlag) string {

@@ -109,9 +109,9 @@ var (
 	// Matches GitHub blob/tree/raw and raw.githubusercontent.com URLs pointing into
 	// internal design/builder docs across repositories (any wyrd-company repo /docs/
 	// outside /docs/user/, or any GitHub repo /docs/technical-designs/ or /docs/design/).
-	designDocsURL       = regexp.MustCompile(`^https?://(?:(?:github\.com/wyrd-company/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/[^/]+/.+?)/docs/|(?:github\.com/[^/]+/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/[^/]+/[^/]+/.+?)/docs/(?:technical-designs|design|architecture|decisions|adr)/)`)
-	sameRepoUserDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/user(?:/|$|#)`)
-	sameSiteURL         = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
+	designDocsURL       = regexp.MustCompile(`(?i)^https?://(?:(?:github\.com/wyrd-company/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/[^/]+/.+?)/docs/|(?:github\.com/[^/]+/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/[^/]+/[^/]+/.+?)/docs/(?:technical-designs|design|architecture|decisions|adr)/)`)
+	sameRepoUserDocsURL = regexp.MustCompile(`(?i)^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/user(?:/|$|#)`)
+	sameSiteURL         = regexp.MustCompile(`(?i)^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
 	envRefRe            = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
 
@@ -355,7 +355,7 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		if sameRepoUserDocsURL.MatchString(dest) {
 			return "uses a full GitHub URL for a same-product user docs page; use a file-relative link instead"
 		}
-		if designDocsURL.MatchString(dest) && !strings.Contains(dest, "/docs/user/") {
+		if designDocsURL.MatchString(dest) && !strings.Contains(strings.ToLower(dest), "/docs/user/") {
 			return "points into the design documents, which are not published"
 		}
 		if sameSiteURL.MatchString(dest) {
@@ -367,7 +367,7 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		if sameRepoUserDocsURL.MatchString(dest) {
 			return "uses a full GitHub URL for a same-product user docs page; use a file-relative link instead"
 		}
-		if designDocsURL.MatchString(dest) && !strings.Contains(dest, "/docs/user/") {
+		if designDocsURL.MatchString(dest) && !strings.Contains(strings.ToLower(dest), "/docs/user/") {
 			return "points into the design documents, which are not published"
 		}
 		if sameSiteURL.MatchString(dest) {
@@ -463,26 +463,17 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 }
 
 func checkExamples(dir string) (int, []string) {
-	exDir := filepath.Join(dir, "examples")
-	if _, err := os.Stat(exDir); errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-
 	var problems []string
 	count := 0
 	var baseTutorial []byte
 	var snippets []config.Source
 
-	err := filepath.WalkDir(exDir, func(full string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("examples: %v", err))
 			return nil
 		}
 		if d.IsDir() {
-			return nil
-		}
-		name := d.Name()
-		if !strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml") {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, full)
@@ -491,6 +482,13 @@ func checkExamples(dir string) (int, []string) {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
+		if rel == "docs.yml" {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml") {
+			return nil
+		}
 		count++
 		raw, err := os.ReadFile(full)
 		if err != nil {

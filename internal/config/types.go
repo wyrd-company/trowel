@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-// Config is the root of the YAML configuration file.
+// Config is the root of the YAML configuration file. A valid merged
+// configuration must define at least one entry in webhooks or subjects.
 type Config struct {
 	// Server configures the inbound HTTP listener.
 	Server Server `yaml:"server"`
@@ -107,11 +108,11 @@ type Transform struct {
 
 // Webhook relays HTTP POST requests to a NATS subject.
 type Webhook struct {
-	// Path is the inbound HTTP route (POST only); must start with / and be unique across all files. Required.
+	// Path is the inbound HTTP route (POST only); must start with /, be a valid Go http.ServeMux pattern, not conflict with another webhook or /healthz or /readyz, and be unique across all files. Required.
 	Path string `yaml:"path"`
 	// Subject is the NATS subject template expanded after transforms using {headers.Name} and {payload.path}. Required.
 	Subject string `yaml:"subject"`
-	// MaxBodyBytes is the maximum accepted request body size in bytes; larger requests receive 413.
+	// MaxBodyBytes is the maximum accepted request body size in bytes; must be positive (negative values fail validation, and 0 or omitted uses the default); larger requests receive 413.
 	MaxBodyBytes int64 `yaml:"max_body_bytes"`
 	// MessageIDHeader names an inbound HTTP header copied to Nats-Msg-Id for JetStream deduplication.
 	MessageIDHeader string `yaml:"message_id_header"`
