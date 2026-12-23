@@ -81,8 +81,8 @@ checksum:
   name_template: checksums.txt
 
 release:
-  # Notes come from the CHANGELOG section intentional wrote for this version.
-  mode: replace
+  # Intentional Release publishes the staged assets and notes.
+  disable: true
 
 changelog:
   disable: true

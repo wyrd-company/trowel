@@ -100,8 +100,12 @@ else
     release_url="${release_base}/download/${normalized_version}"
     log "Downloading ${archive_name}..."
     for asset in "${archive_name}" checksums.txt; do
-        curl --fail --location --silent --show-error --retry 5 --retry-all-errors \
-            --output "${download_dir}/${asset}" "${release_url}/${asset}"
+        if [ -n "${TROWEL_RELEASE_ASSETS_DIR:-}" ]; then
+            cp -- "${TROWEL_RELEASE_ASSETS_DIR}/${asset}" "${download_dir}/${asset}"
+        else
+            curl --fail --location --silent --show-error --retry 5 --retry-all-errors \
+                --output "${download_dir}/${asset}" "${release_url}/${asset}"
+        fi
     done
     expected_checksum="$(awk -v name="${archive_name}" '$2 == name { print $1 }' "${download_dir}/checksums.txt")"
     [[ "${expected_checksum}" =~ ^[0-9a-f]{64}$ ]] || err "checksums.txt does not list ${archive_name}."

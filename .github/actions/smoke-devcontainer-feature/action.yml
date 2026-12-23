@@ -1,0 +1,42 @@
+name: Smoke test the Trowel candidate Feature
+description: Install the candidate Feature by digest using the staged GitHub Release assets.
+
+inputs:
+  feature:
+    description: Registry Feature name
+    required: true
+  digest:
+    description: Expected candidate Feature digest
+    required: true
+  feature-ref:
+    description: Candidate Feature reference pinned by digest
+    required: true
+  collection-ref:
+    description: Collection metadata reference pinned by digest
+    required: true
+  version:
+    description: Expected Trowel version
+    required: true
+  files-directory:
+    description: Verified GitHub Release assets for this version
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      with:
+        version: "1.3.0"
+    - name: Install and verify the candidate
+      shell: bash
+      env:
+        FEATURE: ${{ inputs.feature }}
+        DIGEST: ${{ inputs.digest }}
+        FEATURE_REF: ${{ inputs.feature-ref }}
+        COLLECTION_REF: ${{ inputs.collection-ref }}
+        VERSION: ${{ inputs.version }}
+        FILES_DIRECTORY: ${{ inputs.files-directory }}
+      run: |
+        set -euo pipefail
+        test "$FEATURE_REF" = "$FEATURE@$DIGEST"
+        bash "$GITHUB_ACTION_PATH/smoke.sh" "$FEATURE_REF" "$COLLECTION_REF" "$VERSION" "$FILES_DIRECTORY"
