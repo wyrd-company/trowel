@@ -5,6 +5,11 @@ assets:
   - assets/favicon.svg
   - assets/icon-dark.svg
   - assets/icon-light.svg
+  - assets/reload.gif
+  - examples/config.example.yml
+  - examples/tutorial-snippet.yml
+  - examples/tutorial-trowel.yml
+  - examples/vault-wyrwood.yml
 products:
   trowel:
     name: trowel
@@ -48,4 +53,15 @@ products:
           - method: docker
             command: docker pull ghcr.io/wyrd-company/trowel:latest
       - kind: devcontainer-feature
-        ref: ghcr.io/wyrd-company/trowel/trowel:0
+        ref: ghcr.io/wyrd-company/trowel-features/trowel:0
+    nav:
+      - section: Users
+        groups:
+          - group: Tutorials
+            pages: [event-to-command-tutorial]
+          - group: How-to guides
+            pages: [install, configure-snippets-and-reload, configure-secrets, run-in-a-dev-container, monitor-and-handle-dead-letters]
+          - group: Explanation
+            pages: [overview, how-reload-and-snippets-work, secrets-signing-and-redaction, delivery-and-telemetry]
+          - group: References
+            pages: [command-line-and-endpoints, configuration-reference, devcontainer-feature-reference]
