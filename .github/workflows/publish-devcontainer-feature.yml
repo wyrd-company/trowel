@@ -1,0 +1,99 @@
+# Rendered by Intentional Release's release-chain template. Apply the template again to change it.
+# The release's run calls this to publish the Dev Container Feature, once every
+# smoke test has passed and any targets it follows have published. It tags the
+# exact verified candidate digests of the Feature and its collection metadata
+# without rebuilding, and succeeds only once GHCR serves every tag at those
+# digests. To retry, re-run the failed jobs of the release's run.
+name: Publish Dev Container Feature
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: The release's version tag, at which the release's run runs.
+        required: true
+        type: string
+      staged:
+        description: The files the build staged, by publish target, with their SHA-256 digests, as build.yml outputs them.
+        required: true
+        type: string
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # GitHub lists drafts only to a token with push access. This job reads the
+  # staged Feature descriptor, checks its digest against the build's, and only
+  # that verified descriptor crosses into the publisher.
+  download:
+    name: Download the staged Feature descriptor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.files.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: describe
+        uses: ./.github/actions/intentional-release/describe
+        with:
+          release: ${{ inputs.release }}
+      - id: files
+        name: Download the staged Feature descriptor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.describe.outputs.staging-tag }}
+          VERSIONS: ${{ steps.describe.outputs.versions }}
+        run: |
+          plan=.github/intentional/plan.json
+          unit="$(jq -er '.targets["devcontainer-feature"].release_unit' "$plan")"
+          version="$(jq -er --arg unit "$unit" '.[$unit]' <<<"$VERSIONS")"
+          bash .github/actions/intentional-release/publish/download.sh "$TAG" "$RUNNER_TEMP/devcontainer-feature" intentional-release-devcontainer-feature.json
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Check the descriptor against the build's
+        env:
+          STAGED: ${{ inputs.staged }}
+        run: bash .github/actions/intentional-release/staged/check-files.sh "$RUNNER_TEMP/devcontainer-feature"
+      - name: Save the staged Feature descriptor
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staged-devcontainer-feature
+          path: ${{ runner.temp }}/devcontainer-feature/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  publish:
+    name: Tag the verified Feature on GHCR
+    needs: download
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/intentional-release
+            .github/intentional
+      - name: Download the staged Feature descriptor
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: staged-devcontainer-feature
+          path: ${{ runner.temp }}/devcontainer-feature
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Promote the verified digests to release tags
+        env:
+          VERSION: ${{ needs.download.outputs.version }}
+          FLOATING_TAGS: "true"
+        run: bash .github/actions/intentional-release/publish/devcontainer-feature.sh "$RUNNER_TEMP/devcontainer-feature/intentional-release-devcontainer-feature.json"

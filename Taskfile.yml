@@ -59,7 +59,7 @@ tasks:
   scripts:check:
     desc: Check release automation scripts
     cmds:
-      - bash -n scripts/*.sh packaging/*.sh features/src/trowel/install.sh features/test/trowel/*.sh
+      - find scripts packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
       - python3 -m py_compile scripts/*.py
 
   feature:metadata:check:

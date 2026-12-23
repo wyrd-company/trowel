@@ -1,0 +1,102 @@
+name: Build Trowel release assets
+description: Build both architectures and validate the immutable package handoff.
+
+inputs:
+  target:
+    description: GitHub Release build name
+    required: true
+  output-directory:
+    description: Directory to stage the release assets
+    required: true
+  rehearsal:
+    description: Build the committed version without requiring a release tag
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: release
+      name: Resolve the release identity and publisher pin
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        REHEARSAL: ${{ inputs.rehearsal }}
+        REPO_WYRD_FOO_PUBLISHER_COMMIT: 8116eaa4bb3730530b4cef5b6f1cb9bab24c81e9
+      run: |
+        set -euo pipefail
+        test "$TARGET" = linux
+        version="$(jq -er .version features/src/trowel/devcontainer-feature.json)"
+        [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+        if [[ "$REHEARSAL" != true ]]; then
+          test "$GITHUB_REF_TYPE" = tag
+          test "$version" = "$GITHUB_REF_NAME"
+          test "$(git rev-parse "refs/tags/$version^{}")" = "$(git rev-parse HEAD)"
+        fi
+        [[ "$REPO_WYRD_FOO_PUBLISHER_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+        {
+          echo "version=$version"
+          echo "publisher-commit=$REPO_WYRD_FOO_PUBLISHER_COMMIT"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Check out the pinned package publisher contract
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: wyrd-company/repo.wyrd.foo
+        ref: ${{ steps.release.outputs.publisher-commit }}
+        path: .repo-wyrd-foo-contract
+        persist-credentials: false
+
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version-file: go.mod
+        cache: true
+
+    - name: Install package inspectors
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends rpm
+
+    - name: Build archives and packages
+      uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      with:
+        distribution: goreleaser
+        version: v2.20.6
+        args: release --snapshot --clean
+      env:
+        GORELEASER_CURRENT_TAG: ${{ steps.release.outputs.version }}
+        RELEASE_VERSION: ${{ steps.release.outputs.version }}
+
+    - name: Validate the assets against the pinned package publisher
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        PUBLISHER_COMMIT: ${{ steps.release.outputs.publisher-commit }}
+        OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+        REHEARSAL: ${{ inputs.rehearsal }}
+      run: |
+        set -euo pipefail
+        contract="$(mktemp -d)"
+        trap 'rm -rf "$contract"' EXIT
+        scripts/create-release-manifest.py --artifacts-dir dist --version "$RELEASE_VERSION" \
+          --commit "$(git rev-parse HEAD)" --output dist/release-manifest.json
+        options=()
+        if [[ "$REHEARSAL" == true ]]; then
+          options+=(--rehearsal)
+        fi
+        scripts/validate-publisher-contract.sh "${options[@]}" .repo-wyrd-foo-contract "$PUBLISHER_COMMIT" \
+          dist/release-manifest.json dist "$contract"
+        mkdir -p "$OUTPUT_DIRECTORY"
+        cp dist/*.tar.gz dist/*.deb dist/*.rpm dist/checksums.txt dist/release-manifest.json "$OUTPUT_DIRECTORY/"
+
+    - name: Retain the original package handoff for the release hook
+      if: inputs.rehearsal != 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: package-release-manifest
+        path: ${{ inputs.output-directory }}/release-manifest.json
+        archive: true
+        if-no-files-found: error
+        retention-days: 90
+        overwrite: true
