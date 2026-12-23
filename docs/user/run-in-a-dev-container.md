@@ -7,7 +7,7 @@ Install Trowel inside a Debian or Ubuntu dev container running [s6-overlay](http
 
 ![Running the dev container trowel-service launcher with trowel.env secrets, verifying /readyz, and applying a mounted conf.d snippet reload](assets/devcontainer-service.gif)
 
-*The recording runs the Feature's actual `/usr/local/bin/trowel-service` launcher: writing `/run/openbao/secrets/trowel.env` and `/etc/trowel/config.yml`, starting `/usr/local/bin/trowel-service` so the launcher reads `trowel.env` and executes `trowel -config /etc/trowel/config.yml`, confirming `GET /readyz` returns `200 ready`, dropping a snippet in `/etc/trowel/conf.d/`, and confirming `"config reloaded"` enables the new webhook.*
+*The recording shows the pre-populated `/run/openbao/secrets/trowel.env` file, starting the Feature's `/usr/local/bin/trowel-service` launcher against `/etc/trowel/config.yml`, confirming `GET /readyz` returns `200 ready`, dropping a snippet in `/etc/trowel/conf.d/`, confirming `"config reloaded"` picks up the snippet, and sending a `202 Accepted` request to the newly enabled `/hooks/deploy` webhook.*
 
 ## Prerequisites
 

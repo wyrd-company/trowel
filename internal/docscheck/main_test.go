@@ -44,6 +44,12 @@ webhooks:
   - path: /hooks/test
     subject: test.event
 `)
+	mustWrite("CHANGELOG.md", `# Changelog
+
+## 0.1.2
+
+Initial compliance release.
+`)
 	mustWrite("tutorial.md", `---
 title: Tutorial
 product: trowel
@@ -103,10 +109,12 @@ func TestCheckDetectsRemovedOrCommentedSoleAssetLink(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		replacement string
+		wantExtra   string
 	}{
-		{"removed", ""},
-		{"html-commented", "<!-- ![Demo](assets/demo.gif) -->"},
-		{"unreferenced-ref-def", "[unused-demo]: assets/demo.gif"},
+		{"removed", "", ""},
+		{"html-commented", "<!-- ![Demo](assets/demo.gif) -->", ""},
+		{"unreferenced-ref-def", "[unused-demo]: assets/demo.gif", ""},
+		{"raw-html-img", `<img src="assets/demo.gif" alt="Demo">`, "uses a relative src in raw HTML"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := setupFixture(t)
@@ -125,6 +133,9 @@ func TestCheckDetectsRemovedOrCommentedSoleAssetLink(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page renders a link")
+			if tc.wantExtra != "" {
+				assertContains(t, problems, tc.wantExtra)
+			}
 		})
 	}
 }
@@ -232,6 +243,76 @@ func TestCheckRejectsInvalidNestedExampleYAML(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertContains(t, problems, "examples/nested/bad.yml: invalid configuration")
+}
+
+func TestCheckValidatesSmartypantsDuplicateAndChangelogHeadings(t *testing.T) {
+	dir := setupFixture(t)
+	ovPath := filepath.Join(dir, "overview.md")
+	body := `---
+title: Overview
+product: trowel
+---
+
+## Architecture
+
+## Run with --validate
+
+## Run with ` + "`--validate`" + `
+
+## Foo
+
+## Foo 1
+
+## Foo
+
+Valid links: [flag text](#run-with-validate), [flag code](#run-with---validate), [dup skip](#foo-2), [notes](CHANGELOG.md#012).
+Invalid links: [bad flag](#run-with---validate-bad), [bad dup](#foo-3), [bad changelog](CHANGELOG.md#missing-heading).
+`
+	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, _, err := check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, "#run-with---validate-bad names a heading this page does not have")
+	assertContains(t, problems, "#foo-3 names a heading this page does not have")
+	assertContains(t, problems, "CHANGELOG.md#missing-heading names a heading CHANGELOG.md does not have")
+	// Note: `#run-with---validate` exists because of the code-span heading, so test a page with ONLY the plain-text `--validate` heading below.
+	for _, wantOK := range []string{"#run-with-validate ", "#foo-2 ", "CHANGELOG.md#012 "} {
+		for _, p := range problems {
+			if strings.Contains(p, wantOK) {
+				t.Fatalf("valid fragment %q should not fail, got: %s", wantOK, p)
+			}
+		}
+	}
+
+	// Verify plain-text `## Run with --validate` alone rejects `#run-with---validate` and accepts `#run-with-validate`.
+	onlyPlain := `---
+title: Overview
+product: trowel
+---
+
+## Architecture
+
+## Run with --validate
+
+[ok](#run-with-validate) and [broken](#run-with---validate).
+`
+	if err := os.WriteFile(ovPath, []byte(onlyPlain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	problems, _, err = check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, "#run-with---validate names a heading this page does not have")
+	for _, p := range problems {
+		if strings.Contains(p, "#run-with-validate ") {
+			t.Fatalf("valid smartypants heading slug #run-with-validate should not fail, got: %s", p)
+		}
+	}
 }
 
 func assertContains(t *testing.T, problems []string, want string) {

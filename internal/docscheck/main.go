@@ -98,8 +98,9 @@ type page struct {
 }
 
 type link struct {
-	dest string
-	line int // zero-based line in body
+	dest       string
+	line       int // zero-based line in body
+	rawHTMLSrc bool
 }
 
 var (
@@ -107,7 +108,8 @@ var (
 	// including slash-containing refs such as epic/release-0.4.0.
 	designDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/`)
 	sameSiteURL   = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
-	htmlAttrURL   = regexp.MustCompile(`(?i)\b(?:href|src)\s*=\s*["']([^"']+)["']`)
+	htmlHrefURL   = regexp.MustCompile(`(?i)\bhref\s*=\s*["']([^"']+)["']`)
+	htmlSrcURL    = regexp.MustCompile(`(?i)\bsrc\s*=\s*["']([^"']+)["']`)
 	htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
 	envRefRe      = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
@@ -148,6 +150,7 @@ func check(dir string) ([]string, string, error) {
 	}
 
 	pages := map[string]*page{}
+	var changelogAnchors map[string]bool
 	var others []string
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -159,7 +162,14 @@ func check(dir string) ([]string, string, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		switch {
-		case rel == "docs.yml" || rel == changelog:
+		case rel == "docs.yml":
+		case rel == changelog:
+			anchors, err := readChangelogAnchors(p)
+			if err != nil {
+				report("%s: %v", rel, err)
+				return nil
+			}
+			changelogAnchors = anchors
 		case strings.HasSuffix(rel, ".md"):
 			pg, err := readPage(p, rel)
 			if err != nil {
@@ -223,7 +233,7 @@ func check(dir string) ([]string, string, error) {
 		}
 		for _, l := range pg.links {
 			linkCount++
-			if msg := resolveLink(pg, l.dest, pages, listed, usedByProduct, validProduct); msg != "" {
+			if msg := resolveLink(pg, l, pages, changelogAnchors, listed, usedByProduct, validProduct); msg != "" {
 				report("%s:%d: link %s %s", rel, pg.line+l.line, l.dest, msg)
 			}
 		}
@@ -298,10 +308,17 @@ func checkNav(m manifest, pages map[string]*page) []string {
 	return problems
 }
 
-func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map[string]bool, validProduct bool) string {
+func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[string]bool, listed, used map[string]bool, validProduct bool) string {
+	dest := l.dest
 	u, err := url.Parse(dest)
 	if err != nil {
 		return "cannot be parsed: " + err.Error()
+	}
+	if l.rawHTMLSrc {
+		if u.Scheme == "" && u.Host == "" && !strings.HasPrefix(u.Path, "/") {
+			return "uses a relative src in raw HTML, which wyrd.foo does not rewrite; use a Markdown image instead"
+		}
+		return ""
 	}
 	if u.Scheme != "" || u.Host != "" {
 		if designDocsURL.MatchString(dest) && !strings.Contains(dest, "/docs/user/") {
@@ -344,6 +361,12 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 		return "points outside " + docsDir + ", which wyrd.foo does not publish"
 	}
 	if target == changelog {
+		if changelogAnchors == nil {
+			return "names " + changelog + ", which does not exist"
+		}
+		if u.Fragment != "" && !changelogAnchors[u.Fragment] {
+			return "names a heading " + changelog + " does not have"
+		}
 		return ""
 	}
 	if strings.HasSuffix(target, ".md") {
@@ -486,6 +509,33 @@ func syntheticEnvValue(name string) string {
 	}
 }
 
+func readChangelogAnchors(file string) (map[string]bool, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	content := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if strings.HasPrefix(content, "---\n") {
+		if _, body, ok := strings.Cut(strings.TrimPrefix(content, "---\n"), "\n---\n"); ok {
+			content = body
+		}
+	}
+	body := []byte(content)
+	doc := markdownParser.Parse(body)
+	anchors := map[string]bool{}
+	occurrences := map[string]int{}
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		if h, ok := n.(*ast.Heading); ok {
+			anchors[uniqueSlug(plainText(h, body), occurrences)] = true
+		}
+		return ast.WalkContinue, nil
+	})
+	return anchors, nil
+}
+
 func readPage(file, rel string) (*page, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -532,20 +582,14 @@ func readPage(file, rel string) (*page, error) {
 		return bytes.Count(pg.body[:offset], []byte("\n"))
 	}
 
-	counts := map[string]int{}
+	occurrences := map[string]int{}
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		switch n := n.(type) {
 		case *ast.Heading:
-			slug := slugify(plainText(n, pg.body))
-			if c := counts[slug]; c > 0 {
-				pg.anchors[fmt.Sprintf("%s-%d", slug, c)] = true
-			} else {
-				pg.anchors[slug] = true
-			}
-			counts[slug]++
+			pg.anchors[uniqueSlug(plainText(n, pg.body), occurrences)] = true
 			// Continue walking children so links inside headings (e.g. `## [Setup](install.md)`) are still checked.
 		case *ast.Link:
 			pg.links = append(pg.links, link{dest: n.Destination.Str(pg.body), line: lineOf(firstOffset(n, pg.body))})
@@ -565,10 +609,7 @@ func readPage(file, rel string) (*page, error) {
 				}
 				raw.Write(pg.body[s.Start:s.Stop])
 			}
-			cleaned := htmlCommentRe.ReplaceAll(raw.Bytes(), nil)
-			for _, m := range htmlAttrURL.FindAllSubmatch(cleaned, -1) {
-				pg.links = append(pg.links, link{dest: string(m[1]), line: lineOf(start)})
-			}
+			collectHTMLLinks(&pg.links, raw.Bytes(), lineOf(start))
 		case *ast.HTMLBlock:
 			var raw bytes.Buffer
 			start := -1
@@ -578,14 +619,21 @@ func readPage(file, rel string) (*page, error) {
 				}
 				raw.Write(s.Bytes(pg.body))
 			}
-			cleaned := htmlCommentRe.ReplaceAll(raw.Bytes(), nil)
-			for _, m := range htmlAttrURL.FindAllSubmatch(cleaned, -1) {
-				pg.links = append(pg.links, link{dest: string(m[1]), line: lineOf(start)})
-			}
+			collectHTMLLinks(&pg.links, raw.Bytes(), lineOf(start))
 		}
 		return ast.WalkContinue, nil
 	})
 	return pg, nil
+}
+
+func collectHTMLLinks(links *[]link, raw []byte, line int) {
+	cleaned := htmlCommentRe.ReplaceAll(raw, nil)
+	for _, m := range htmlHrefURL.FindAllSubmatch(cleaned, -1) {
+		*links = append(*links, link{dest: string(m[1]), line: line})
+	}
+	for _, m := range htmlSrcURL.FindAllSubmatch(cleaned, -1) {
+		*links = append(*links, link{dest: string(m[1]), line: line, rawHTMLSrc: true})
+	}
 }
 
 func firstOffset(n ast.Node, source []byte) int {
@@ -622,7 +670,7 @@ func plainText(n ast.Node, source []byte) string {
 		}
 		switch c := c.(type) {
 		case *ast.Text:
-			b.WriteString(html.UnescapeString(string(c.Value.Bytes(source))))
+			b.WriteString(smartypantsDashes(html.UnescapeString(string(c.Value.Bytes(source)))))
 			if c.SoftLineBreak() {
 				b.WriteByte(' ')
 			}
@@ -634,6 +682,52 @@ func plainText(n ast.Node, source []byte) string {
 		return ast.WalkContinue, nil
 	})
 	return b.String()
+}
+
+// smartypantsDashes mirrors @astrojs/markdown-remark's default remark-smartypants
+// dashes transform: exact runs of two ASCII hyphens outside code spans become an
+// em dash (which github-slugger strips), while single hyphens and runs of three
+// or more hyphens stay ASCII hyphens.
+func smartypantsDashes(s string) string {
+	if !strings.Contains(s, "--") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == '-' {
+			j := i
+			for j < len(s) && s[j] == '-' {
+				j++
+			}
+			if j-i == 2 {
+				b.WriteRune('—')
+			} else {
+				b.WriteString(s[i:j])
+			}
+			i = j
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// uniqueSlug mirrors github-slugger's BananaSlug.slug collision resolution so
+// duplicate headings skip over IDs already claimed by an earlier literal heading.
+func uniqueSlug(heading string, occurrences map[string]int) string {
+	base := slugify(heading)
+	result := base
+	for {
+		if _, exists := occurrences[result]; !exists {
+			break
+		}
+		occurrences[base]++
+		result = fmt.Sprintf("%s-%d", base, occurrences[base])
+	}
+	occurrences[result] = 0
+	return result
 }
 
 func codeSpanTrim(raw []byte) int {
