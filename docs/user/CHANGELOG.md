@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+### Features
+
+- Restructure Trowel published user documentation into audience and page-kind navigation with an end-to-end event-to-command tutorial, focused how-to guides and explanations, validated downloadable examples, a hot-reload terminal capture, and generated CLI, configuration, and Dev Container Feature references.
+
+### Fixes
+
+- Preserve HTTP relay span names and destination display URLs across the OpenTelemetry update, omit webhook query strings from traces, and document the changes to HTTP and Go runtime metrics and OTLP endpoint settings.
+
 ## 0.1.1
 
 ### Fixes

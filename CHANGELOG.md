@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+### Breaking
+
+- The Trowel Dev Container Feature moved to `ghcr.io/wyrd-company/trowel-features/trowel`. Replace `ghcr.io/wyrd-company/trowel/trowel:0` with `ghcr.io/wyrd-company/trowel-features/trowel:0` in existing `devcontainer.json` files and rebuild the dev container.
+
+### Fixes
+
+- Preserve HTTP relay span names and destination display URLs across the OpenTelemetry update, omit webhook query strings from traces, and document the changes to HTTP and Go runtime metrics and OTLP endpoint settings.
+- Use NATS 2.15.3 in the example Compose stack and document how to upgrade and roll back its JetStream volume.
+
 ## 0.3.0
 
 ### Breaking
