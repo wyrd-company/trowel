@@ -5,7 +5,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/http"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -23,6 +25,36 @@ type metricDef struct {
 	desc string
 }
 
+type routeDef struct {
+	pattern  string
+	statuses []int
+}
+
+type webhookResponse struct {
+	outcome string
+	status  int
+}
+
+var httpStatusConstants = map[string]int{
+	"StatusOK":                    http.StatusOK,
+	"StatusCreated":               http.StatusCreated,
+	"StatusAccepted":              http.StatusAccepted,
+	"StatusNoContent":             http.StatusNoContent,
+	"StatusBadRequest":            http.StatusBadRequest,
+	"StatusUnauthorized":          http.StatusUnauthorized,
+	"StatusForbidden":             http.StatusForbidden,
+	"StatusNotFound":              http.StatusNotFound,
+	"StatusMethodNotAllowed":      http.StatusMethodNotAllowed,
+	"StatusConflict":              http.StatusConflict,
+	"StatusRequestEntityTooLarge": http.StatusRequestEntityTooLarge,
+	"StatusUnprocessableEntity":   http.StatusUnprocessableEntity,
+	"StatusTooManyRequests":       http.StatusTooManyRequests,
+	"StatusInternalServerError":   http.StatusInternalServerError,
+	"StatusBadGateway":            http.StatusBadGateway,
+	"StatusServiceUnavailable":    http.StatusServiceUnavailable,
+	"StatusGatewayTimeout":        http.StatusGatewayTimeout,
+}
+
 func generateCLIAndEndpointsReference(root string) ([]byte, error) {
 	appPath := filepath.Join(root, "internal", "app", "app.go")
 	serverPath := filepath.Join(root, "internal", "server", "server.go")
@@ -38,7 +70,7 @@ func generateCLIAndEndpointsReference(root string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	webhookOutcomes, webhookMetrics, err := parseWebhookSource(webhookPath)
+	webhookOutcomes, webhookResponses, webhookMetrics, err := parseWebhookSource(webhookPath)
 	if err != nil {
 		return nil, err
 	}
@@ -94,36 +126,59 @@ func generateCLIAndEndpointsReference(root string) ([]byte, error) {
 	b.WriteString("| Route | Status codes | Behavior |\n")
 	b.WriteString("| --- | --- | --- |\n")
 	for _, r := range healthRoutes {
-		switch r {
+		codes := formatIntCodeList(r.statuses)
+		switch r.pattern {
 		case "GET /healthz":
-			b.WriteString("| `GET /healthz` | `200` | Returns `ok` while the HTTP server process is running. |\n")
+			fmt.Fprintf(b, "| `GET /healthz` | %s | Returns `ok` while the HTTP server process is running. |\n", codes)
 		case "GET /readyz":
-			b.WriteString("| `GET /readyz` | `200`, `503` | Returns `200 ready` once NATS is connected and every durable consumer is running; otherwise `503 not ready`. |\n")
+			fmt.Fprintf(b, "| `GET /readyz` | %s | Startup and shutdown lifecycle flag: returns `200 ready` after initial startup finishes (NATS connected and initial consumers started) and `503 not ready` before startup completes or during shutdown. It does not flip on rejected reloads or later NATS disconnects. |\n", codes)
 		default:
-			fmt.Fprintf(b, "| `%s` | `200` | Built-in server route. |\n", r)
+			fmt.Fprintf(b, "| `%s` | %s | Built-in server route. |\n", r.pattern, codes)
 		}
 	}
-	b.WriteString("| `POST <webhooks[].path>` | `202`, `400`, `401`, `405`, `413`, `422`, `503` | Verifies, optionally transforms, expands the subject template, and returns `202` after JetStream acknowledges the publish. |\n\n")
+
+	webhookStatusSet := map[int]bool{}
+	var webhookStatusList []int
+	successStatus := 0
+	for _, wr := range webhookResponses {
+		if !webhookStatusSet[wr.status] {
+			webhookStatusSet[wr.status] = true
+			webhookStatusList = append(webhookStatusList, wr.status)
+		}
+		if wr.outcome == "published" {
+			successStatus = wr.status
+		}
+	}
+	sort.Ints(webhookStatusList)
+	fmt.Fprintf(b, "| `POST <webhooks[].path>` | %s | Verifies, optionally transforms, expands the subject template, and returns `%d` after JetStream acknowledges the publish. |\n\n", formatIntCodeList(webhookStatusList), successStatus)
 
 	b.WriteString("### Webhook HTTP status codes\n\n")
 	b.WriteString("| Status | Metric outcome (`trowel.outcome`) | Cause |\n")
 	b.WriteString("| --- | --- | --- |\n")
-	statusTable := map[string][2]string{
-		"published":          {"`202 Accepted`", "Message published and acknowledged by JetStream."},
-		"bad_request":        {"`400 Bad Request`", "Request body could not be read."},
-		"unauthorized":       {"`401 Unauthorized`", "Inbound signature or static token verification failed."},
-		"method_not_allowed": {"`405 Method Not Allowed`", "Request method was not `POST` (response sets `Allow: POST`)."},
-		"too_large":          {"`413 Request Entity Too Large`", "Request body exceeded `max_body_bytes`."},
-		"transform_failed":   {"`422 Unprocessable Entity`", "Inbound JSONata header or payload transform failed."},
-		"subject_failed":     {"`422 Unprocessable Entity`", "Subject template referenced a missing header or payload field."},
-		"publish_failed":     {"`503 Service Unavailable`", "JetStream publish failed (for example, no stream covers the expanded subject)."},
+	causeByOutcome := map[string]string{
+		"published":          "Message published and acknowledged by JetStream.",
+		"bad_request":        "Request body could not be read.",
+		"unauthorized":       "Inbound signature or static token verification failed.",
+		"method_not_allowed": "Request method was not `POST` (response sets `Allow: POST`).",
+		"too_large":          "Request body exceeded `max_body_bytes`.",
+		"transform_failed":   "Inbound JSONata header or payload transform failed.",
+		"subject_failed":     "Subject template referenced a missing header or payload field.",
+		"publish_failed":     "JetStream publish failed (for example, no stream covers the expanded subject).",
+	}
+	statusByOutcome := map[string]int{}
+	for _, wr := range webhookResponses {
+		statusByOutcome[wr.outcome] = wr.status
 	}
 	for _, outcome := range webhookOutcomes {
-		row, ok := statusTable[outcome]
+		cause, ok := causeByOutcome[outcome]
 		if !ok {
 			return nil, fmt.Errorf("undocumented webhook outcome constant %q in %s", outcome, webhookPath)
 		}
-		fmt.Fprintf(b, "| %s | `%s` | %s |\n", row[0], outcome, row[1])
+		code, ok := statusByOutcome[outcome]
+		if !ok {
+			return nil, fmt.Errorf("no HTTP status code found in serve() for webhook outcome %q in %s", outcome, webhookPath)
+		}
+		fmt.Fprintf(b, "| `%d %s` | `%s` | %s |\n", code, http.StatusText(code), outcome, cause)
 	}
 	b.WriteString("\n")
 
@@ -181,9 +236,25 @@ func generateCLIAndEndpointsReference(root string) ([]byte, error) {
 	}
 	b.WriteString("\n")
 
-	b.WriteString("Trowel also emits `go.*` runtime metrics and `otelhttp` HTTP server/client request duration metrics. Server HTTP spans omit query strings, and spans follow one trace across `POST <path>` (server), `send <subject template>` (producer), `process <subject>` (consumer), `HTTP <method>` (client), and `send <dlq_subject>` (producer). For setup and central/satellite tracing, see [Monitor telemetry and handle dead letters](../monitor-and-handle-dead-letters.md) and [Delivery guarantees and telemetry](../delivery-and-telemetry.md).\n")
+	b.WriteString("Trowel also emits `go.*` runtime metrics and `otelhttp` HTTP server/client request duration metrics. Server HTTP spans omit query strings, and spans follow one trace across `POST <path>` (server), `send <subject template>` (producer), `process <subject>` (consumer), `HTTP <method>` (client), and `send <dlq_subject>` (producer). For setup and central/satellite tracing, see [Export telemetry and replay dead letters](../monitor-and-handle-dead-letters.md) and [Delivery guarantees, dead letters, and telemetry](../delivery-and-telemetry.md).\n")
 
 	return b.Bytes(), nil
+}
+
+var nonRegistrationFlagSetMethods = map[string]bool{
+	"Parse":         true,
+	"SetOutput":     true,
+	"Usage":         true,
+	"Args":          true,
+	"Arg":           true,
+	"NArg":          true,
+	"NFlag":         true,
+	"Parsed":        true,
+	"Visit":         true,
+	"VisitAll":      true,
+	"Lookup":        true,
+	"Set":           true,
+	"PrintDefaults": true,
 }
 
 func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
@@ -195,37 +266,64 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 	var flags []cliFlag
 	var levels []string
 	var metrics []metricDef
+	var parseErr error
 
 	ast.Inspect(file, func(n ast.Node) bool {
+		if parseErr != nil {
+			return false
+		}
 		switch x := n.(type) {
 		case *ast.CallExpr:
 			sel, ok := x.Fun.(*ast.SelectorExpr)
 			if !ok {
 				return true
 			}
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "fs" && len(x.Args) == 3 {
-				name, ok1 := stringLit(x.Args[0])
-				desc, ok2 := stringLit(x.Args[2])
-				if !ok1 || !ok2 {
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "fs" {
+				if nonRegistrationFlagSetMethods[sel.Sel.Name] {
 					return true
 				}
 				switch sel.Sel.Name {
 				case "String":
-					def := "`config.yml` (or `TROWEL_CONFIG`)"
+					if len(x.Args) != 3 {
+						parseErr = fmt.Errorf("%s: unexpected fs.String arity %d", filename, len(x.Args))
+						return false
+					}
+					name, ok1 := stringLit(x.Args[0])
+					desc, ok2 := stringLit(x.Args[2])
+					if !ok1 || !ok2 {
+						parseErr = fmt.Errorf("%s: fs.String must use string literals for name and description", filename)
+						return false
+					}
+					def := "`config.yml`"
 					if call, ok := x.Args[1].(*ast.CallExpr); ok && len(call.Args) == 2 {
 						envKey, _ := stringLit(call.Args[0])
 						defVal, _ := stringLit(call.Args[1])
 						if envKey != "" && defVal != "" {
 							def = fmt.Sprintf("`%s` (or `%s`)", defVal, envKey)
 						}
+					} else if lit, ok := stringLit(x.Args[1]); ok {
+						def = "`" + lit + "`"
 					}
 					flags = append(flags, cliFlag{name: name, kind: "string", def: def, desc: desc})
 				case "Bool":
+					if len(x.Args) != 3 {
+						parseErr = fmt.Errorf("%s: unexpected fs.Bool arity %d", filename, len(x.Args))
+						return false
+					}
+					name, ok1 := stringLit(x.Args[0])
+					desc, ok2 := stringLit(x.Args[2])
+					if !ok1 || !ok2 {
+						parseErr = fmt.Errorf("%s: fs.Bool must use string literals for name and description", filename)
+						return false
+					}
 					def := "`false`"
 					if bIdent, ok := x.Args[1].(*ast.Ident); ok {
 						def = "`" + bIdent.Name + "`"
 					}
 					flags = append(flags, cliFlag{name: name, kind: "bool", def: def, desc: desc})
+				default:
+					parseErr = fmt.Errorf("%s: unsupported flag registration fs.%s; extend internal/docgen/cli.go to document it", filename, sel.Sel.Name)
+					return false
 				}
 			}
 			if sel.Sel.Name == "Int64Counter" || sel.Sel.Name == "Float64Histogram" {
@@ -252,10 +350,12 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 		return true
 	})
 
+	if parseErr != nil {
+		return nil, nil, nil, parseErr
+	}
 	if len(flags) == 0 {
 		return nil, nil, nil, fmt.Errorf("no CLI flags found in %s", filename)
 	}
-	// Include default "info" level in order: debug, info, warn, error.
 	orderedLevels := []string{"debug", "info"}
 	for _, lv := range levels {
 		if lv != "debug" && lv != "info" {
@@ -265,42 +365,216 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 	return flags, orderedLevels, metrics, nil
 }
 
-func parseHealthRoutes(filename string) ([]string, error) {
+func parseHealthRoutes(filename string) ([]routeDef, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, nil, 0)
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", filename, err)
 	}
-	var routes []string
+	var routes []routeDef
+	var parseErr error
 	ast.Inspect(file, func(n ast.Node) bool {
+		if parseErr != nil {
+			return false
+		}
 		call, ok := n.(*ast.CallExpr)
-		if !ok || len(call.Args) < 1 {
+		if !ok || len(call.Args) < 2 {
 			return true
 		}
 		sel, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "HandleFunc" {
 			return true
 		}
-		if route, ok := stringLit(call.Args[0]); ok {
-			routes = append(routes, route)
+		pattern, ok := stringLit(call.Args[0])
+		if !ok {
+			return true
 		}
+		statuses, err := extractHTTPStatuses(call.Args[1], filename)
+		if err != nil {
+			parseErr = err
+			return false
+		}
+		if len(statuses) == 0 {
+			parseErr = fmt.Errorf("%s: route %q writes no recognized HTTP status code", filename, pattern)
+			return false
+		}
+		routes = append(routes, routeDef{pattern: pattern, statuses: statuses})
 		return true
 	})
+	if parseErr != nil {
+		return nil, parseErr
+	}
 	if len(routes) == 0 {
 		return nil, fmt.Errorf("no health routes found in %s", filename)
 	}
 	return routes, nil
 }
 
-func parseWebhookSource(filename string) ([]string, []metricDef, error) {
-	return parseOutcomesAndMetrics(filename)
+func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
+	seen := map[int]bool{}
+	var codes []int
+	var parseErr error
+	ast.Inspect(node, func(n ast.Node) bool {
+		if parseErr != nil {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		var statusArg ast.Expr
+		switch sel.Sel.Name {
+		case "WriteHeader":
+			if len(call.Args) == 1 {
+				statusArg = call.Args[0]
+			}
+		case "Error":
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "http" && len(call.Args) == 3 {
+				statusArg = call.Args[2]
+			}
+		default:
+			return true
+		}
+		code, err := resolveHTTPStatusExpr(statusArg, filename)
+		if err != nil {
+			parseErr = err
+			return false
+		}
+		if !seen[code] {
+			seen[code] = true
+			codes = append(codes, code)
+		}
+		return true
+	})
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	sort.Ints(codes)
+	return codes, nil
+}
+
+func resolveHTTPStatusExpr(expr ast.Expr, filename string) (int, error) {
+	switch e := expr.(type) {
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok && id.Name == "http" {
+			if code, ok := httpStatusConstants[e.Sel.Name]; ok {
+				return code, nil
+			}
+			return 0, fmt.Errorf("%s: unknown http status constant http.%s; add it to internal/docgen/cli.go", filename, e.Sel.Name)
+		}
+	case *ast.BasicLit:
+		if e.Kind == token.INT {
+			code, err := strconv.Atoi(e.Value)
+			if err != nil {
+				return 0, err
+			}
+			return code, nil
+		}
+	}
+	return 0, fmt.Errorf("%s: unsupported HTTP status expression %T", filename, expr)
+}
+
+func parseWebhookSource(filename string) ([]string, []webhookResponse, []metricDef, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filename, nil, 0)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("parse %s: %w", filename, err)
+	}
+	outcomesByIdent := map[string]string{}
+	var outcomes []string
+	var metrics []metricDef
+	var serveDecl *ast.FuncDecl
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.ValueSpec:
+			for i, name := range x.Names {
+				if strings.HasPrefix(name.Name, "outcome") && i < len(x.Values) {
+					if val, ok := stringLit(x.Values[i]); ok {
+						outcomes = append(outcomes, val)
+						outcomesByIdent[name.Name] = val
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Int64Counter" || sel.Sel.Name == "Float64Histogram") {
+				if m, ok := parseMetricCall(x); ok {
+					metrics = append(metrics, m)
+				}
+			}
+		case *ast.FuncDecl:
+			if x.Name.Name == "serve" && x.Recv != nil {
+				serveDecl = x
+			}
+		}
+		return true
+	})
+
+	if serveDecl == nil {
+		return nil, nil, nil, fmt.Errorf("serve method not found in %s", filename)
+	}
+
+	var responses []webhookResponse
+	var walkBlock func(stmts []ast.Stmt) error
+	walkBlock = func(stmts []ast.Stmt) error {
+		lastStatus := 0
+		for _, stmt := range stmts {
+			switch s := stmt.(type) {
+			case *ast.ExprStmt:
+				codes, err := extractHTTPStatuses(s.X, filename)
+				if err != nil {
+					return err
+				}
+				if len(codes) == 1 {
+					lastStatus = codes[0]
+				}
+			case *ast.IfStmt:
+				if err := walkBlock(s.Body.List); err != nil {
+					return err
+				}
+				if s.Else != nil {
+					switch el := s.Else.(type) {
+					case *ast.BlockStmt:
+						if err := walkBlock(el.List); err != nil {
+							return err
+						}
+					case *ast.IfStmt:
+						if err := walkBlock([]ast.Stmt{el}); err != nil {
+							return err
+						}
+					}
+				}
+			case *ast.ReturnStmt:
+				if len(s.Results) != 1 {
+					continue
+				}
+				id, ok := s.Results[0].(*ast.Ident)
+				if !ok {
+					continue
+				}
+				outcome, ok := outcomesByIdent[id.Name]
+				if !ok {
+					return fmt.Errorf("%s: serve() returns unknown outcome identifier %s", filename, id.Name)
+				}
+				if lastStatus == 0 {
+					return fmt.Errorf("%s: serve() returns %s without a preceding HTTP status write", filename, id.Name)
+				}
+				responses = append(responses, webhookResponse{outcome: outcome, status: lastStatus})
+			}
+		}
+		return nil
+	}
+	if err := walkBlock(serveDecl.Body.List); err != nil {
+		return nil, nil, nil, err
+	}
+	return outcomes, responses, metrics, nil
 }
 
 func parseRelayMetricsSource(filename string) ([]string, []metricDef, error) {
-	return parseOutcomesAndMetrics(filename)
-}
-
-func parseOutcomesAndMetrics(filename string) ([]string, []metricDef, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, nil, 0)
 	if err != nil {
@@ -407,6 +681,14 @@ func formatCodeList(items []string) string {
 	out := make([]string, len(items))
 	for i, item := range items {
 		out[i] = "`" + item + "`"
+	}
+	return strings.Join(out, ", ")
+}
+
+func formatIntCodeList(items []int) string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = fmt.Sprintf("`%d`", item)
 	}
 	return strings.Join(out, ", ")
 }

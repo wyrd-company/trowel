@@ -33,6 +33,58 @@ func TestCompareDetectsDriftMissingAndObsolete(t *testing.T) {
 	}
 }
 
+func TestParseAppSourceRejectsUnsupportedFlagType(t *testing.T) {
+	dir := t.TempDir()
+	src := `package app
+import "flag"
+func Main(args []string) int {
+	fs := flag.NewFlagSet("trowel", flag.ContinueOnError)
+	_ = fs.Int("workers", 4, "worker count")
+	return 0
+}
+`
+	p := filepath.Join(dir, "app.go")
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err := parseAppSource(p)
+	if err == nil || !strings.Contains(err.Error(), "unsupported flag registration fs.Int") {
+		t.Fatalf("expected unsupported fs.Int error, got: %v", err)
+	}
+}
+
+func TestParseWebhookSourceReflectsStatusChanges(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig, err := os.ReadFile(filepath.Join(root, "internal", "webhook", "handler.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated := strings.Replace(string(orig), "http.StatusAccepted", "http.StatusNoContent", 1)
+	if mutated == string(orig) {
+		t.Fatal("expected http.StatusAccepted in handler.go")
+	}
+	p := filepath.Join(t.TempDir(), "handler.go")
+	if err := os.WriteFile(p, []byte(mutated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, responses, _, err := parseWebhookSource(p)
+	if err != nil {
+		t.Fatalf("parseWebhookSource: %v", err)
+	}
+	for _, r := range responses {
+		if r.outcome == "published" {
+			if r.status != 204 {
+				t.Fatalf("expected published status 204 after mutation, got %d", r.status)
+			}
+			return
+		}
+	}
+	t.Fatal("published outcome not found in parsed responses")
+}
+
 func TestRunCheckPassesAgainstCommittedDocs(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

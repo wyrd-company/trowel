@@ -215,11 +215,11 @@ type SubjectRelay struct {
 type Consumer struct {
 	// DeliverPolicy selects where a new durable consumer starts: all, new, or last.
 	DeliverPolicy string `yaml:"deliver_policy"`
-	// AckWait is how long JetStream waits for an acknowledgement before redelivering a message.
+	// AckWait is how long JetStream waits for an acknowledgement before redelivering a message when `backoff` is unset. When `backoff` is set, JetStream uses the `backoff` schedule in place of `ack_wait`.
 	AckWait time.Duration `yaml:"ack_wait"`
 	// MaxDeliver is the maximum delivery attempts before dead-lettering or terminating (-1 for unlimited).
 	MaxDeliver int `yaml:"max_deliver"`
-	// Backoff is an optional list of retry delays; must have fewer entries than max_deliver when max_deliver is positive.
+	// Backoff is an optional list of retry delays; must have fewer entries than `max_deliver` when `max_deliver` is positive. On JetStream, setting `backoff` overrides `ack_wait` with the first backoff interval, so a slow handler that exceeds `backoff[0]` can be redelivered before its first attempt completes.
 	Backoff []time.Duration `yaml:"backoff"`
 	// MaxAckPending caps the number of unacknowledged messages in flight for each consumer.
 	MaxAckPending int `yaml:"max_ack_pending"`

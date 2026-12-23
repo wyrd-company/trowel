@@ -101,7 +101,6 @@ func TestCheckDetectsUnusedListedAsset(t *testing.T) {
 
 func TestCheckDetectsRemovedSoleAssetLink(t *testing.T) {
 	dir := setupFixture(t)
-	// Remove the sole link to assets/demo.gif (which is not named by any product field).
 	tutPath := filepath.Join(dir, "tutorial.md")
 	data, err := os.ReadFile(tutPath)
 	if err != nil {
@@ -117,6 +116,53 @@ func TestCheckDetectsRemovedSoleAssetLink(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
+}
+
+func TestCheckRejectsPercentEncodedAssetPath(t *testing.T) {
+	dir := setupFixture(t)
+	tutPath := filepath.Join(dir, "tutorial.md")
+	data, err := os.ReadFile(tutPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(data), "![Demo](assets/demo.gif)", "![Demo](assets/%64emo.gif)", 1)
+	if err := os.WriteFile(tutPath, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, _, err := check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, `uses "assets/%64emo.gif" instead of the exact relative asset path "assets/demo.gif"`)
+	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
+}
+
+func TestCheckRejectsBrokenAndDesignDocReferenceLinks(t *testing.T) {
+	dir := setupFixture(t)
+	ovPath := filepath.Join(dir, "overview.md")
+	body := `---
+title: Overview
+product: trowel
+---
+
+## Architecture
+
+See [missing page][missing] and [design doc][design].
+
+[missing]: non-existent-handbook.md
+[design]: https://github.com/wyrd-company/trowel/blob/main/docs/technical-designs/spec.yml
+`
+	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, _, err := check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, "names a page that does not exist")
+	assertContains(t, problems, "design documents, which are not published")
 }
 
 func TestCheckRejectsSameProductAbsoluteAndDesignDocLinks(t *testing.T) {

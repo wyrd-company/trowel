@@ -100,6 +100,7 @@ var (
 	designDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/[^/]+|raw\.githubusercontent\.com/wyrd-company/trowel/[^/]+)/docs/`)
 	sameSiteURL   = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
 	htmlAttrURL   = regexp.MustCompile(`(?i)\b(?:href|src)\s*=\s*["']([^"']+)["']`)
+	refDefRe      = regexp.MustCompile(`^[ ]{0,3}\[([^\]]+)\]:[ \t]*(\S+)`)
 	envRefRe      = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
 
@@ -181,7 +182,7 @@ func check(dir string) ([]string, string, error) {
 		}
 	}
 
-	// Track assets named by a product field or linked by an owning-product page.
+	// Track assets named by a product field or linked by exact relative path from an owning-product page.
 	usedByProduct := map[string]bool{}
 	for key, p := range m.Products {
 		fields := map[string]string{
@@ -221,7 +222,7 @@ func check(dir string) ([]string, string, error) {
 
 	for _, a := range m.Assets {
 		if !usedByProduct[a] {
-			report("docs.yml: asset %s is listed, but no owning-product page links to it and no product field names it, so wyrd.foo does not publish it", a)
+			report("docs.yml: asset %s is listed, but no owning-product page links to it by its exact relative path and no product field names it, so wyrd.foo does not publish it", a)
 		}
 	}
 
@@ -318,6 +319,13 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 		}
 		return "is absolute; link to same-product pages and assets by a path relative to the page"
 	}
+
+	// Preserve raw path without percent-decoding so publisher used-assets matching stays exact.
+	rawPath := dest
+	if i := strings.IndexAny(rawPath, "?#"); i >= 0 {
+		rawPath = rawPath[:i]
+	}
+
 	target := path.Join(path.Dir(pg.rel), u.Path)
 	if target == ".." || strings.HasPrefix(target, "../") {
 		if strings.HasPrefix(target, "../") && !strings.HasPrefix(target, "../../") {
@@ -341,7 +349,16 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 	if !listed[target] {
 		return "names " + target + ", which docs.yml assets does not list, so wyrd.foo does not publish it"
 	}
-	if validProduct {
+	// wyrd.foo's publisher checks that the exact unescaped relative path occurs in the owning page.
+	expectedRel, err := filepath.Rel(filepath.Dir(filepath.FromSlash(pg.rel)), filepath.FromSlash(target))
+	if err != nil {
+		return "cannot compute relative path to " + target
+	}
+	expectedRel = filepath.ToSlash(expectedRel)
+	if rawPath != expectedRel {
+		return fmt.Sprintf("uses %q instead of the exact relative asset path %q required by wyrd.foo", rawPath, expectedRel)
+	}
+	if validProduct && strings.Contains(pg.body, expectedRel) {
 		used[target] = true
 	}
 	return ""
@@ -538,7 +555,19 @@ func parseBody(pg *page) {
 			}
 		}
 
-		// Strip inline code spans before scanning links and HTML attributes.
+		// Markdown reference link definitions: [label]: dest "optional title"
+		if m := refDefRe.FindStringSubmatch(line); m != nil {
+			dest := strings.TrimSpace(m[2])
+			if strings.HasPrefix(dest, "<") && strings.HasSuffix(dest, ">") {
+				dest = dest[1 : len(dest)-1]
+			}
+			if dest != "" {
+				pg.links = append(pg.links, link{dest: dest, line: i})
+			}
+			continue
+		}
+
+		// Strip inline code spans before scanning inline links and HTML attributes.
 		cleaned := stripInlineCode(line)
 		for _, dest := range extractMarkdownLinks(cleaned) {
 			pg.links = append(pg.links, link{dest: dest, line: i})
