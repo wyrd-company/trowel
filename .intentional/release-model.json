@@ -1,0 +1,96 @@
+{
+  "$schema": "https://intentional.foo/schemas/release-model/1",
+  "paths": {
+    "config": ".intentional/config.yml",
+    "intents": ".intentional/intents",
+    "model": ".intentional/release-model.json"
+  },
+  "release_groups": {
+    "fixed": [],
+    "linked": []
+  },
+  "release_units": {
+    "trowel": {
+      "changelog": "CHANGELOG.md",
+      "depends_on": [],
+      "disposition": "managed",
+      "ecosystems": [
+        "go"
+      ],
+      "path": ".",
+      "projections": [
+        {
+          "adapter": "go",
+          "file": "go.mod",
+          "generic": false,
+          "mode": "none",
+          "native_identity": "github.com/wyrd-company/trowel",
+          "workspace_file": "go.mod"
+        },
+        {
+          "adapter": "json",
+          "file": "features/src/trowel/devcontainer-feature.json",
+          "generic": true,
+          "mode": "committed",
+          "pointer": "/version",
+          "workspace_file": "features/src/trowel/devcontainer-feature.json"
+        },
+        {
+          "adapter": "yaml",
+          "file": "docs/user/docs.yml",
+          "generic": true,
+          "mode": "committed",
+          "pointer": "/products/trowel/version",
+          "workspace_file": "docs/user/docs.yml"
+        }
+      ],
+      "release_record": "required",
+      "sources": [
+        {
+          "detector": "devcontainer-feature",
+          "path": "features/src/trowel/devcontainer-feature.json"
+        },
+        {
+          "detector": "go-module",
+          "path": "go.mod"
+        }
+      ],
+      "tags": {
+        "primary": {
+          "role": "primary",
+          "tag_after": [],
+          "template": "{version}"
+        }
+      }
+    },
+    "trowel-docs": {
+      "changelog": "docs/user/CHANGELOG.md",
+      "depends_on": [
+        "trowel"
+      ],
+      "disposition": "managed",
+      "ecosystems": [],
+      "path": "docs/user",
+      "projections": [
+        {
+          "adapter": "yaml",
+          "file": "docs.yml",
+          "generic": true,
+          "mode": "committed",
+          "pointer": "/products/trowel/docs-version",
+          "workspace_file": "docs/user/docs.yml"
+        }
+      ],
+      "release_record": "required",
+      "sources": [],
+      "tags": {
+        "primary": {
+          "role": "primary",
+          "tag_after": [],
+          "template": "{id}@{version}"
+        }
+      }
+    }
+  },
+  "workspace_tags": {}
+}
