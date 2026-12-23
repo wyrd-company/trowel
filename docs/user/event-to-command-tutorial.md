@@ -82,9 +82,13 @@ Trowel answers `202 Accepted` once JetStream acknowledges the publish:
 HTTP/1.1 202 Accepted
 ```
 
-Now we check `/tmp/trowel-tutorial/deliveries.txt`:
+Now wait briefly for the asynchronous command delivery to finish (because `202 Accepted` acknowledges the JetStream publish before the consumer invokes the command) and inspect `/tmp/trowel-tutorial/deliveries.txt`:
 
 ```bash
+for _ in $(seq 1 20); do
+  grep -q '^orders.created ' /tmp/trowel-tutorial/deliveries.txt 2>/dev/null && break
+  sleep 0.25
+done
 cat /tmp/trowel-tutorial/deliveries.txt
 ```
 
@@ -136,12 +140,16 @@ We see Trowel log the reload with one snippet loaded:
 {"msg":"config reloaded","snippets":1}
 ```
 
-Now send a request to the newly added `/hooks/deploy` route and check the delivery log:
+Now send a request to the newly added `/hooks/deploy` route, wait for the asynchronous command delivery, and check the delivery log:
 
 ```bash
 curl -si http://127.0.0.1:8080/hooks/deploy \
   -H "X-Deploy-Token: $DEPLOY_TOKEN" \
   -d '{"release":"0.4.0"}' | head -n 1
+for _ in $(seq 1 20); do
+  grep -q '^orders.deploy ' /tmp/trowel-tutorial/deliveries.txt 2>/dev/null && break
+  sleep 0.25
+done
 cat /tmp/trowel-tutorial/deliveries.txt
 ```
 

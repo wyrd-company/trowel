@@ -30,7 +30,7 @@ At startup Trowel proceeds in a fixed order so broken configuration or missing s
 
 - **It does not create JetStream streams.** A stream must already cover every subject a webhook publishes to, every subject a relay consumes, and every `dlq_subject`.
 - **It does not share one consumer across multiple destinations.** Each destination owns its own durable consumer so one failing endpoint never causes redelivery to healthy destinations.
-- **It does not live-reload `server` settings or process environment variables.** Restart Trowel after changing `server` or environment variables referenced by `${NAME}`. Everything else in the configuration and every `*_file` or `*_vault` secret reloads without restarting; see [How reload and snippets work](how-reload-and-snippets-work.md).
+- **It does not live-reload `server` settings or process environment variables.** Restart Trowel after changing `server`, environment variables referenced by `${NAME}`, or startup snapshots such as systemd `LoadCredential` or launcher-loaded env files. Everything else in the configuration—plus mutable `*_file` and `*_vault` secrets—reloads without restarting; see [How reload and snippets work](how-reload-and-snippets-work.md).
 
 ## Where it runs
 

@@ -14,11 +14,11 @@ Use `conf.d` snippets to add webhooks and subject relays without editing the mai
 - A running Trowel process configured with a primary YAML file (such as `/etc/trowel/config.yml` or `/config/config.yml`).
 - Any NATS JetStream subjects referenced by the new snippet must already be covered by an existing stream (for the example below, `orders.>` and `dlq.>`).
 - Any `${NAME}` environment variables referenced by the snippet must be set in both your validation shell and the running Trowel service environment. Because `${NAME}` reads the environment Trowel started with, if you introduce a new variable (such as `DEPLOY_TOKEN` in the example below) into `/etc/trowel/trowel.env` or your container environment, restart Trowel after setting it—or use `secret_file` / `secret_vault` instead so no restart is needed.
-- Any output path written by a `command` destination must exist and be writable by Trowel's user (for the example below, run `mkdir -p /tmp/trowel-tutorial` before adding the snippet).
+- Any output path written by a `command` destination must exist and be writable by Trowel's user. The packaged `trowel.service` systemd unit sets `PrivateTmp=yes`, `DynamicUser=yes`, and `ProtectSystem=strict`, so a `/tmp/...` directory created in your host shell is invisible inside that service. For the packaged systemd unit, write to a service-owned state directory such as `/var/lib/trowel/deliveries.txt` by adding `StateDirectory=trowel` in `sudo systemctl edit trowel` (followed by `sudo systemctl restart trowel`), or override `ReadWritePaths`. For local or container runs without `PrivateTmp`, `mkdir -p /tmp/trowel-tutorial` matches [tutorial-snippet.yml](examples/tutorial-snippet.yml) directly.
 
 ## 1. Write a snippet in `conf.d`
 
-Create a `.yml` or `.yaml` file (without a leading `.`) inside the `conf.d` directory beside your primary configuration file. Prefix filenames with numbers such as `10-deploy.yml` to make lexical load order explicit. You can start from the downloadable [tutorial-snippet.yml](examples/tutorial-snippet.yml):
+Create a `.yml` or `.yaml` file (without a leading `.`) inside the `conf.d` directory beside your primary configuration file. Prefix filenames with numbers such as `10-deploy.yml` to make lexical load order explicit. The packaged systemd example below writes to `/var/lib/trowel/deliveries.txt` (backed by `StateDirectory=trowel`); for local or container testing you can also download [tutorial-snippet.yml](examples/tutorial-snippet.yml):
 
 ```yaml
 # /etc/trowel/conf.d/10-deploy.yml
@@ -40,7 +40,7 @@ subjects:
     destinations:
       - name: logger
         command:
-          argv: ["sh", "-c", "echo \"$RELAY_SUBJECT $(cat)\" >> /tmp/trowel-tutorial/deliveries.txt"]
+          argv: ["sh", "-c", "echo \"$RELAY_SUBJECT $(cat)\" >> /var/lib/trowel/deliveries.txt"]
 ```
 
 Do not repeat `server`, `nats`, or `vault` in a snippet if another file already defines them, and do not reuse an existing webhook `path` or relay `name`.

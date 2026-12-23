@@ -6,9 +6,13 @@ install: true
 
 Install Trowel on Linux (`amd64` or `arm64`) as a system package, container image, or release archive, then validate your configuration and start the service. For every configuration field, see [Configuration reference](reference/configuration-reference.md).
 
-![Validating a Trowel configuration and confirming /healthz and /readyz return 200](assets/validate-ready.png)
+![Installing a configuration file, validating it with trowel -validate, starting Trowel, and verifying /healthz and /readyz](assets/install-and-start.gif)
 
-*The terminal capture shows `trowel -validate` logging `config valid`, Trowel starting in the background, `GET /healthz` returning `200 OK` (`ok`), and `GET /readyz` returning `200 OK` (`ready`).*
+*The animated recording walks through copying `config.example.yml` to a working configuration, validating it with `trowel -validate`, starting Trowel, and confirming `GET /healthz` and `GET /readyz` return `200 OK`.*
+
+![Final terminal output of trowel -validate, /healthz, and /readyz returning 200](assets/validate-ready.png)
+
+*The still terminal capture shows the settled `config valid`, `200 OK ok`, and `200 OK ready` responses.*
 
 ## Install with APT
 
@@ -129,11 +133,13 @@ The Compose server keeps the unlimited default for consumers per stream, and str
 
 Each [GitHub release](https://github.com/wyrd-company/trowel/releases) provides `trowel_<version>_linux_<x86_64|aarch64>.tar.gz` and `checksums.txt`, containing the binary, `config.example.yml`, and `packaging/trowel.service`.
 
-1. Verify the checksum, extract the binary and example configuration, and install them:
+1. Verify the checksum, select the archive matching your host architecture (`x86_64` or `aarch64`), extract the binary and example configuration, and install them:
 
 ```bash
+arch="$(uname -m)"
+archive="$(ls trowel_*_linux_"${arch}".tar.gz)"
 sha256sum --check --ignore-missing checksums.txt
-tar -xzf trowel_*_linux_x86_64.tar.gz trowel config.example.yml
+tar -xzf "${archive}" trowel config.example.yml
 sudo install -m 0755 trowel /usr/local/bin/trowel
 sudo install -d -m 0755 /etc/trowel /etc/trowel/conf.d
 sudo install -m 0644 config.example.yml /etc/trowel/config.yml

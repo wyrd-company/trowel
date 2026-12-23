@@ -53,9 +53,10 @@ webhooks:
         # secret_file: /run/secrets/github-webhook
         # secret_vault: {path: trowel/github, field: webhook-secret}
     # Optional JSONata. Input is {"headers": {...}, "payload": <json>, "subject": ""}.
-    # Header names with '-' need backticks: headers.`X-GitHub-Event`
+    # Go canonicalizes HTTP header names (e.g. X-Github-Event) and JSONata lookup is case-sensitive.
+    # Header names with '-' need backticks: headers.`X-Github-Event`
     transform:
-      # headers: '{"X-GitHub-Event": headers.`X-GitHub-Event`, "X-Repo": payload.repository.full_name}'
+      # headers: '{"X-GitHub-Event": headers.`X-Github-Event`, "X-Repo": payload.repository.full_name}'
       # payload: '{"repo": payload.repository.full_name, "ref": payload.ref, "sender": payload.sender.login}'
 
 # NATS -> HTTP or command. One durable consumer per destination, named

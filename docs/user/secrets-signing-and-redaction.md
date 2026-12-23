@@ -3,7 +3,7 @@ title: Secrets, signing, and redaction
 product: trowel
 ---
 
-Trowel keeps secret loading, request verification/signing, and log/trace redaction explicit so credentials never leak into configuration files, relayed headers, or telemetry. For setup instructions, see [Configure secrets with files, OpenBao, or Vault](configure-secrets.md). For field definitions, see [Configuration reference](reference/configuration-reference.md).
+Trowel keeps secret loading, request verification and signing, and HTTP display URL redaction explicit so operators can see which values stay out of YAML, logs, and telemetry and which headers pass through to destinations. For setup instructions, see [Configure secrets with files, OpenBao, or Vault](configure-secrets.md). For field definitions, see [Configuration reference](reference/configuration-reference.md).
 
 ## Three secret forms
 
@@ -25,7 +25,7 @@ Every secret field (`secret`, `public_key`, `private_key`) accepts exactly one o
 
 ## Signing and header hygiene
 
-Inbound `verify` and outbound `sign` share three strategies (`hmac` over the raw body, `ed25519` over `<unix seconds>.<body>` with replay-window tolerance, and `static` exact header matching). Transport headers (`Host`, `Content-Length`, `Connection`, and similar) are stripped before relaying. A `static` verification header is also stripped so inbound shared tokens never forward downstream, whereas cryptographic signature headers remain available for downstream re-verification.
+Inbound `verify` and outbound `sign` share three strategies (`hmac` over the raw body, `ed25519` over `<unix seconds>.<body>` with replay-window tolerance, and `static` exact header matching). When forwarding webhooks, Trowel strips hop-by-hop transport headers (`Host`, `Content-Length`, `Connection`, and similar) and the configured `static` verification header so that shared token is not relayed downstream. Other inbound application headers—including cryptographic signature headers and any custom authentication headers not configured as `verify.static.header`—pass through unless you filter or replace them with `transform.headers`.
 
 ## HTTP destination URL redaction and `show`
 

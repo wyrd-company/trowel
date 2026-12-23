@@ -3,8 +3,8 @@
 # Records Trowel's documentation captures in docs/user/assets/ with vhs inside
 # a container that also has trowel, nats-server, and the nats CLI.
 # Pass one or more targets (demo, reload, secrets-rotation, dlq-replay,
-# validate-ready), or no arguments to record all captures.
-# Needs Docker; gifsicle is optional.
+# install-and-start, devcontainer-service, validate-ready), or no arguments to
+# record all captures. Needs Docker; gifsicle is optional.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -12,7 +12,7 @@ image=trowel-demo:local
 
 targets=("$@")
 if [ "${#targets[@]}" -eq 0 ]; then
-    targets=(demo reload secrets-rotation dlq-replay validate-ready)
+    targets=(demo reload secrets-rotation dlq-replay install-and-start devcontainer-service validate-ready)
 fi
 
 docker build --file "${repo_root}/docs/demo/Dockerfile" --tag "${image}" "${repo_root}"
@@ -35,12 +35,20 @@ for target in "${targets[@]}"; do
             tape="docs/demo/dlq-replay.tape"
             out="docs/user/assets/dlq-replay.gif"
             ;;
+        install-and-start)
+            tape="docs/demo/install-and-start.tape"
+            out="docs/user/assets/install-and-start.gif"
+            ;;
+        devcontainer-service)
+            tape="docs/demo/devcontainer-service.tape"
+            out="docs/user/assets/devcontainer-service.gif"
+            ;;
         validate-ready)
             tape="docs/demo/validate-ready.tape"
             out="docs/user/assets/validate-ready.png"
             ;;
         *)
-            echo "unknown capture target: ${target} (expected demo, reload, secrets-rotation, dlq-replay, or validate-ready)" >&2
+            echo "unknown capture target: ${target}" >&2
             exit 2
             ;;
     esac

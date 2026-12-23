@@ -78,7 +78,7 @@ Health endpoints are served on the same `server.listen` listener as configured w
 
 ## Dead-letter headers
 
-When a message exhausts `max_deliver` or fails a relay transform and `dlq_subject` is set, Trowel publishes the original payload to `dlq_subject` with these headers before terminating the message:
+When a message exhausts `max_deliver` or fails a relay transform and `dlq_subject` is set, Trowel attempts a best-effort publish of the original payload to `dlq_subject` with these headers, then terminates the message even if the dead-letter publish fails (so a full or unavailable DLQ cannot stall the consumer):
 
 | Header | Meaning |
 | --- | --- |

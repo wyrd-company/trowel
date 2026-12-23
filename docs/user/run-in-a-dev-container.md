@@ -5,9 +5,9 @@ product: trowel
 
 Install Trowel inside a Debian or Ubuntu dev container running [s6-overlay](https://github.com/just-containers/s6-overlay) 3 (`/init` as PID 1), supply your own configuration and snippets, and wire secrets from OpenBao Agent or Ansible. For the generated list of Feature options, `installsAfter` dependencies, and installed file paths, see [Dev container Feature reference](reference/devcontainer-feature-reference.md).
 
-![Adding a snippet under conf.d triggers an automatic hot reload and activates the new webhook route without restarting Trowel](assets/reload.gif)
+![Running the dev container trowel-service launcher with trowel.env secrets, verifying /readyz, and applying a mounted conf.d snippet reload](assets/devcontainer-service.gif)
 
-*The recording demonstrates the same hot-reload workflow used by a bind-mounted `/etc/trowel` directory in a dev container: placing a snippet under `conf.d` triggers `"config reloaded"`, enabling `POST /hooks/deploy` (`202 Accepted`) without restarting Trowel.*
+*The recording demonstrates the dev container launcher flow: writing `/run/openbao/secrets/trowel.env` and `/etc/trowel/config.yml`, starting Trowel through the launcher script so `trowel.env` populates `${NAME}` references, confirming `GET /readyz` returns `200 ready`, dropping a snippet in `/etc/trowel/conf.d/`, and confirming `"config reloaded"` enables the new webhook.*
 
 ## Prerequisites
 
@@ -30,7 +30,7 @@ Reference `ghcr.io/wyrd-company/trowel-features/trowel:0` and configure `natsUrl
 }
 ```
 
-The Feature's major version tracks Trowel's. By default it writes a starter `/etc/trowel/config.yml` (serving `POST /hooks/example` to `trowel.example`) and an empty `/etc/trowel/conf.d`. A JetStream stream must cover `trowel.example` before publishes succeed; if NATS is unreachable at boot, s6 restarts Trowel until NATS comes up.
+The Feature's major version tracks Trowel's. Starting with Trowel 0.4.0, update `ghcr.io/wyrd-company/trowel/trowel:0` in existing `devcontainer.json` files to `ghcr.io/wyrd-company/trowel-features/trowel:0` and rebuild the dev container. By default it writes a starter `/etc/trowel/config.yml` (serving `POST /hooks/example` to `trowel.example`) and an empty `/etc/trowel/conf.d`. A JetStream stream must cover `trowel.example` before publishes succeed; if NATS is unreachable at boot, s6 restarts Trowel until NATS comes up.
 
 ## 2. Mount a custom configuration directory
 

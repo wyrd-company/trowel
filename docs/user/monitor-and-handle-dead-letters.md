@@ -7,7 +7,7 @@ Export OpenTelemetry traces, metrics, and logs from Trowel, correlate traces acr
 
 ![Inspecting a dead-lettered message in JetStream, fixing the downstream target, and replaying the decoded payload to the original subject](assets/dlq-replay.gif)
 
-*The recording inspects a dead-lettered message on `dlq.orders` with `nats stream get --json`, fixes the downstream worker condition, decodes `.data` with `jq` and `base64 -d` to republish safely onto `orders.created`, and confirms the replayed payload reaches `ok.txt`.*
+*The recording inspects a dead-lettered message on `dlq.orders` with `nats stream get --json`, fixes the downstream worker condition, decodes `.data` into a temporary file with `jq` and `base64 -d` before publishing only on success onto `orders.created`, and confirms the replayed payload reaches `ok.txt`.*
 
 ## Export OpenTelemetry signals
 
@@ -42,7 +42,10 @@ When a central Trowel instance receives webhooks and satellite Trowel instances 
 
 ## Inspect and replay dead letters
 
-When a delivery exhausts `max_deliver` or a relay JSONata transform fails, Trowel publishes the original payload to `dlq_subject` with `Relay-*` metadata headers before terminating the message.
+When a delivery exhausts `max_deliver` or a relay JSONata transform fails, Trowel attempts a best-effort publish of the original payload to `dlq_subject` with `Relay-*` metadata headers and then terminates the message (even if the dead-letter publish fails). Before replaying a dead-lettered message onto `Relay-Origin-Subject`, confirm both prerequisites:
+
+- **Payload-only replay:** The command below republishes the raw message payload without the original inbound HTTP or NATS headers. Do not use this command as-is when a downstream transform or destination requires original headers.
+- **All subscribers receive the replay:** Publishing onto `Relay-Origin-Subject` delivers the message to every durable consumer subscribed to that subject—including sibling destinations that already succeeded. Confirm sibling destinations are idempotent and safe to repeat before publishing.
 
 1. Inspect dead-lettered messages with the `nats` CLI:
 
@@ -50,9 +53,9 @@ When a delivery exhausts `max_deliver` or a relay JSONata transform fails, Trowe
 nats stream view <stream> --subject 'dlq.>'
 ```
 
-Replace `<stream>` with the JetStream stream covering your `dlq_subject` (for example `EVENTS`). Check `Relay-Error`, `Relay-Attempts`, and `Relay-Origin-Subject` in the message headers, and note the dead-letter message's sequence number.
+Replace `<stream>` with the JetStream stream covering your `dlq_subject` (for example `EVENTS`). Check `Relay-Error`, `Relay-Destination`, `Relay-Attempts`, and `Relay-Origin-Subject` in the message headers, and note the dead-letter message's sequence number.
 
-2. Fix the downstream failure or transform expression, then retrieve and decode the dead-letter payload before publishing it back onto `Relay-Origin-Subject`. Stopping on any non-zero exit guarantees error text is never published to the live subject:
+2. Fix the downstream failure or transform expression, then retrieve and decode the dead-letter payload into a temporary file before publishing it back onto `Relay-Origin-Subject`. Stopping on any non-zero exit guarantees error or usage text is never published to the live subject:
 
 ```bash
 tmp_payload="$(mktemp)"
@@ -66,4 +69,4 @@ rm -f "$tmp_payload"
 
 Replace `<origin-subject>`, `<stream>`, and `<sequence>` with the dead-letter message's `Relay-Origin-Subject`, stream name, and stream sequence number.
 
-3. Verify the replayed delivery succeeds in Trowel's stderr logs (`"msg":"delivered"`) or in `trowel.relay.deliveries` with `trowel.outcome="delivered"`.
+3. Verify the previously failing destination specifically succeeded in Trowel's stderr logs (`"msg":"delivered"` with `"destination":"<destination>"`) or in `trowel.relay.deliveries` filtered by `trowel.destination.name="<destination>"` and `trowel.outcome="delivered"`. Replace `<destination>` with the `Relay-Destination` header value from step 1.
