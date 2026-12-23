@@ -7,7 +7,7 @@ Installs [Trowel](https://wyrd.foo/docs/trowel), a webhook and [NATS JetStream](
   "image": "ghcr.io/wyrd-company/devcontainers/base:noble",
   "overrideCommand": false,
   "features": {
-    "ghcr.io/wyrd-company/trowel/trowel:0": {}
+    "ghcr.io/wyrd-company/trowel-features/trowel:0": {}
   }
 }
 ```

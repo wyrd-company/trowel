@@ -1,0 +1,12 @@
+# GitHub supports concurrency.queue. Remove these exceptions once actionlint
+# recognizes it in the generated Intentional Release workflows.
+paths:
+  .github/workflows/abandon.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/release.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/version.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

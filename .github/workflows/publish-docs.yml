@@ -1,54 +1,59 @@
-name: Publish to wyrd.foo
+name: Publish docs
 
-# Publishes docs/user and the release data to wyrd.foo after each successful
-# Release (the code unit, trowel), when a docs unit tag (trowel-docs@{version})
-# is pushed, and on a manual run. A plain push to main does not publish. The
-# code unit follows the Release workflow instead of the tag push on its own:
-# wyrd.foo reads the GitHub Release of the tag, and a release created with
-# GITHUB_TOKEN cannot trigger a release event.
 on:
-  workflow_run:
-    workflows:
-      - Release
-    types:
-      - completed
-  push:
-    tags:
-      - "trowel-docs@*"
+  workflow_call:
+    inputs:
+      ref:
+        description: Code release tag whose GitHub Release is already public
+        type: string
+      docs-tag:
+        description: Tag of the docs release unit
+        type: string
+    secrets:
+      WYRD_TOOLS_DOCS_PUBLISHER_APP_ID:
+        required: true
+      WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       ref:
         description: Tag or commit to publish
         required: true
+        type: string
       feature:
         description: Feature a product on the front page
         type: boolean
         default: false
       feature-product:
         description: The product key to feature; empty when the repo has one product
-        default: ""
+        type: string
+        default: ''
       feature-days:
         description: How long the feature lasts, in days
-        default: "14"
+        type: string
+        default: '14'
       feature-reason:
         description: For example "New MCP server"; default "New release"
-        default: ""
+        type: string
+        default: ''
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   publish:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
-    uses: wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@5b0c4d53299c778e83426e0946274ba715447f92 # v2
+    name: Publish to wyrd.foo
+    # When both units release together, the dispatch tag is the code tag.
+    # The code hook publishes that commit after publishing its GitHub Release.
+    if: inputs.ref != '' || (inputs.docs-tag != '' && inputs.docs-tag == github.ref_name)
+    permissions:
+      contents: read
+    uses: wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@5b0c4d53299c778e83426e0946274ba715447f92 # 2.6.0
     with:
-      ref: ${{ inputs.ref || github.event.workflow_run.head_branch || github.ref_name }}
+      ref: ${{ inputs.ref || inputs.docs-tag }}
       feature: ${{ inputs.feature || false }}
       feature-product: ${{ inputs.feature-product || '' }}
       feature-days: ${{ inputs.feature-days || '14' }}
       feature-reason: ${{ inputs.feature-reason || '' }}
-    secrets: inherit
+    secrets:
+      WYRD_TOOLS_DOCS_PUBLISHER_APP_ID: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_APP_ID }}
+      WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY }}

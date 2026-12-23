@@ -26,17 +26,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "26.15.1"
+      - uses: ./.github/actions/intentional-release/install
 
-      - name: Install repository check tools
+      - name: Install Task
         shell: bash
         run: |
           set -euo pipefail
           go install github.com/go-task/task/v3/cmd/task@v3.52.0
-          npm install --global @wyrd-company/intentional@0.4.0
 
       - name: Install OpenBao
         shell: bash

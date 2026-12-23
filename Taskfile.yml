@@ -59,7 +59,7 @@ tasks:
   scripts:check:
     desc: Check release automation scripts
     cmds:
-      - bash -n scripts/*.sh packaging/*.sh features/src/trowel/install.sh features/test/trowel/*.sh
+      - find scripts packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
       - python3 -m py_compile scripts/*.py
 
   feature:metadata:check:
@@ -129,36 +129,6 @@ tasks:
     desc: Build local release artifacts into dist/ without publishing
     cmds:
       - RELEASE_VERSION="${RELEASE_VERSION:-0.0.0}" {{.GORELEASER}} release --snapshot --clean
-
-  release:compatibility:
-    desc: Build packages and prove the pinned repo.wyrd.foo publisher contract
-    requires:
-      vars:
-        - PUBLISHER_ROOT
-        - PUBLISHER_COMMIT
-        - RELEASE_VERSION
-        - RELEASE_COMMIT
-    deps:
-      - vet
-      - format:check
-      - release:check
-      - scripts:check
-      - test
-    cmds:
-      - RELEASE_VERSION="{{.RELEASE_VERSION}}" {{.GORELEASER}} release --snapshot --clean
-      - >-
-        scripts/create-release-manifest.py
-        --artifacts-dir dist
-        --version "{{.RELEASE_VERSION}}"
-        --commit "{{.RELEASE_COMMIT}}"
-        --output dist/release-manifest.json
-      - >-
-        scripts/validate-publisher-contract.sh
-        "{{.PUBLISHER_ROOT}}"
-        "{{.PUBLISHER_COMMIT}}"
-        dist/release-manifest.json
-        dist
-        dist/publisher-contract
 
   feature:binary:
     desc: Build a linux/amd64 binary the devcontainer Feature tests install

@@ -1,0 +1,35 @@
+name: Smoke test Trowel release assets
+description: Verify the staged checksums and run the native Trowel binary.
+
+inputs:
+  target:
+    description: GitHub Release build name
+    required: true
+  version:
+    description: Expected Trowel version
+    required: true
+  files-directory:
+    description: Directory containing the verified release assets
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Verify and run the staged build
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        VERSION: ${{ inputs.version }}
+        FILES_DIRECTORY: ${{ inputs.files-directory }}
+      run: |
+        set -euo pipefail
+        test "$TARGET" = linux
+        scripts/verify-release-handoff.py --manifest "$FILES_DIRECTORY/release-manifest.json" \
+          --commit "$(git rev-parse HEAD)" --expected-version "$VERSION"
+        scratch="$(mktemp -d)"
+        trap 'rm -rf "$scratch"' EXIT
+        (cd "$FILES_DIRECTORY" && sha256sum --check --strict checksums.txt)
+        tar -xzf "$FILES_DIRECTORY/trowel_${VERSION}_linux_x86_64.tar.gz" -C "$scratch" trowel config.example.yml
+        NATS_URL=nats://localhost:4222 GITHUB_WEBHOOK_SECRET=smoke DEPLOY_HMAC_SECRET=smoke \
+          "$scratch/trowel" -validate -config "$scratch/config.example.yml" 2>&1 \
+          | jq -es --arg version "$VERSION" 'any(.[]; .msg == "trowel starting" and .version == $version)'

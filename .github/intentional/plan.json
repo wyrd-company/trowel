@@ -1,0 +1,67 @@
+{
+  "targets": {
+    "github-release": {
+      "kind": "github-release",
+      "release_unit": "trowel",
+      "follows": [],
+      "consumer_path": {}
+    },
+    "ghcr": {
+      "kind": "ghcr",
+      "release_unit": "trowel",
+      "follows": [],
+      "consumer_path": {
+        "image": "wyrd-company/trowel",
+        "registry": "ghcr.io"
+      }
+    },
+    "devcontainer-feature": {
+      "kind": "devcontainer-feature",
+      "release_unit": "trowel",
+      "follows": [
+        "github-release"
+      ],
+      "consumer_path": {
+        "feature_id": "trowel",
+        "namespace": "wyrd-company/trowel-features",
+        "registry": "ghcr.io"
+      }
+    }
+  },
+  "hooks": {
+    "submit-package": {
+      "release_unit": "trowel",
+      "follows": [
+        "github-release"
+      ],
+      "tag_input": "tag"
+    },
+    "code-docs": {
+      "release_unit": "trowel",
+      "follows": [
+        "github-release",
+        "ghcr",
+        "devcontainer-feature"
+      ],
+      "tag_input": "ref"
+    },
+    "docs-only": {
+      "release_unit": "trowel-docs",
+      "follows": [],
+      "tag_input": "docs-tag"
+    }
+  },
+  "environments": [],
+  "workflows": {
+    "built": "build.yml",
+    "smoked:github-release": "smoke.yml",
+    "smoked:ghcr": "smoke.yml",
+    "smoked:devcontainer-feature": "smoke.yml",
+    "published:github-release": "publish-github-release.yml",
+    "published:ghcr": "publish-ghcr.yml",
+    "published:devcontainer-feature": "publish-devcontainer-feature.yml",
+    "ran:submit-package": "submit-package.yml",
+    "ran:code-docs": "publish-code-release.yml",
+    "ran:docs-only": "publish-docs.yml"
+  }
+}
