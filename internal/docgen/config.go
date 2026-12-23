@@ -74,7 +74,7 @@ func configFieldDefaults() map[string]string {
 		"Server.listen":              fmt.Sprintf("`%s`", config.DefaultListen),
 		"Server.read_header_timeout": fmt.Sprintf("`%s`", config.DefaultReadHeaderTimeout),
 		"NATS.url":                   fmt.Sprintf("`%s`", config.DefaultNATSURL),
-		"NATS.name":                  "`trowel`",
+		"NATS.name":                  fmt.Sprintf("`%s`", config.DefaultNATSName),
 		"Vault.ca_file":              "system roots",
 		"Vault.kv_mount":             fmt.Sprintf("`%s`", config.DefaultVaultKVMount),
 		"Vault.timeout":              fmt.Sprintf("`%s`", config.DefaultVaultTimeout),
@@ -90,30 +90,30 @@ func configFieldDefaults() map[string]string {
 		"Command.dir":                "inherited",
 		"Command.env_prefix":         fmt.Sprintf("`%s`", config.DefaultEnvPrefix),
 		"Command.timeout":            fmt.Sprintf("`%s`", config.DefaultCommandTimeout),
-		"HMAC.algorithm":             "`sha256`",
+		"HMAC.algorithm":             fmt.Sprintf("`%s`", config.DefaultHMACAlgorithm),
 		"HMAC.encoding":              fmt.Sprintf("`%s`", config.DefaultEncoding),
 		"Ed25519.encoding":           fmt.Sprintf("`%s`", config.DefaultEncoding),
 		"Ed25519.tolerance":          fmt.Sprintf("`%s`", config.DefaultTolerance),
 	}
 }
 
-func generateConfigReference(root string) ([]byte, error) {
+func generateConfigReference(root string, app appMeta) ([]byte, error) {
 	typesFile := filepath.Join(root, "internal", "config", "types.go")
 	structs, err := parseConfigStructs(typesFile)
 	if err != nil {
 		return nil, err
 	}
 
-	b := newPage("Configuration reference", "internal/config/types.go and internal/config/defaults.go")
+	b := newPage("Configuration reference", "internal/config/types.go, internal/config/defaults.go, and internal/app/app.go")
 	b.WriteString("This page describes every configuration source, precedence rule, YAML field, default, and validation constraint enforced by Trowel.\n\n")
 
 	b.WriteString("## Configuration sources and precedence\n\n")
 	b.WriteString("Trowel loads one primary YAML file and optional snippet files from the `" + config.SnippetDirName + "` directory beside it. Unknown YAML fields are rejected.\n\n")
 	b.WriteString("| Order | Source | Surface | Behavior |\n")
 	b.WriteString("| --- | --- | --- | --- |\n")
-	b.WriteString("| 1 | `-config` flag | CLI flag | Highest precedence for selecting the primary configuration file path. |\n")
-	b.WriteString("| 2 | `TROWEL_CONFIG` | Environment variable | Selects the primary configuration file path when `-config` is omitted. |\n")
-	b.WriteString("| 3 | `config.yml` | Built-in default | Default primary configuration file path when neither `-config` nor `TROWEL_CONFIG` is set. |\n")
+	fmt.Fprintf(b, "| 1 | `-%s` flag | CLI flag | Highest precedence for selecting the primary configuration file path. |\n", app.configFlag)
+	fmt.Fprintf(b, "| 2 | `%s` | Environment variable | Selects the primary configuration file path when `-%s` is omitted. |\n", app.configEnv, app.configFlag)
+	fmt.Fprintf(b, "| 3 | `%s` | Built-in default | Default primary configuration file path when neither `-%s` nor `%s` is set. |\n", app.configDefault, app.configFlag, app.configEnv)
 	b.WriteString("| 4 | `<config dir>/" + config.SnippetDirName + "/*.yml`, `*.yaml` | Snippet directory | Loaded after the primary file in lexical filename order (dot-prefixed names and non-regular files are ignored; symlinks to regular files are followed). `webhooks` and `subjects` lists are appended in load order; `server`, `nats`, and `vault` may each be set in only one file. |\n")
 	b.WriteString("| 5 | `${NAME}` references | Load-time environment expansion | Expanded across every YAML scalar value in the primary file and snippets at load time from Trowel's process environment. An unset variable fails validation. |\n")
 	b.WriteString("| 6 | `*_file` and `*_vault` fields | Startup and reload secret resolution | Read at startup before connecting to NATS and again on every reload (`*_file` trims surrounding whitespace; `*_vault` reads KV v2 fields from OpenBao or Vault). Mutually exclusive with each other and with inline values. |\n\n")
@@ -150,7 +150,7 @@ func generateConfigReference(root string) ([]byte, error) {
 	}
 
 	b.WriteString("## JSONata transform input\n\n")
-	b.WriteString("Each `transform.headers` and `transform.payload` expression receives a JSON object with `headers` (map of header name to string), `payload` (decoded JSON value or raw string), and `subject` (empty string for inbound webhooks, NATS subject for outbound relays). Quote header names containing `-` with backticks, such as `` headers.`X-GitHub-Event` ``.\n\n")
+	b.WriteString("Each `transform.headers` and `transform.payload` expression receives a JSON object with `headers` (map of header name to string), `payload` (decoded JSON value or raw string), and `subject` (empty string for inbound webhooks, NATS subject for outbound relays). HTTP header keys are canonicalized by Go's `net/http` (for example `X-GitHub-Event` becomes `X-Github-Event`), and JSONata object lookups are case-sensitive. Quote header names containing `-` with backticks, such as `` headers.`X-Github-Event` ``.\n\n")
 
 	b.WriteString("## Subject template expansion\n\n")
 	b.WriteString("Webhook `subject` templates expand `{headers.Name}` (case-insensitive header lookup) and `{payload.a.b[0]}` after transforms run. Expanded characters `.`, `*`, `>`, and whitespace are replaced with `_`. A placeholder that resolves to nothing fails the request with HTTP `422`.\n")

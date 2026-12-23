@@ -47,9 +47,54 @@ func Main(args []string) int {
 	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, err := parseAppSource(p)
+	_, err := parseAppSource(p)
 	if err == nil || !strings.Contains(err.Error(), "unsupported flag registration fs.Int") {
 		t.Fatalf("expected unsupported fs.Int error, got: %v", err)
+	}
+}
+
+func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig, err := os.ReadFile(filepath.Join(root, "internal", "app", "app.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated := strings.Replace(string(orig), `envOr("TROWEL_CONFIG", "config.yml")`, `envOr("CUSTOM_TROWEL_CFG", "trowel.yaml")`, 1)
+	if mutated == string(orig) {
+		t.Fatal("expected envOr in app.go")
+	}
+	p := filepath.Join(t.TempDir(), "app.go")
+	if err := os.WriteFile(p, []byte(mutated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := parseAppSource(p)
+	if err != nil {
+		t.Fatalf("parseAppSource: %v", err)
+	}
+	cfgBytes, err := generateConfigReference(root, meta)
+	if err != nil {
+		t.Fatalf("generateConfigReference: %v", err)
+	}
+	cliBytes, err := generateCLIAndEndpointsReference(root, meta)
+	if err != nil {
+		t.Fatalf("generateCLIAndEndpointsReference: %v", err)
+	}
+	for _, doc := range []struct {
+		name string
+		body string
+	}{
+		{"configuration-reference", string(cfgBytes)},
+		{"command-line-and-endpoints", string(cliBytes)},
+	} {
+		if !strings.Contains(doc.body, "CUSTOM_TROWEL_CFG") || !strings.Contains(doc.body, "trowel.yaml") {
+			t.Fatalf("%s did not propagate mutated env/default", doc.name)
+		}
+		if strings.Contains(doc.body, "TROWEL_CONFIG") {
+			t.Fatalf("%s still contained hardcoded TROWEL_CONFIG", doc.name)
+		}
 	}
 }
 

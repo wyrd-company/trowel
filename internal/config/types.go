@@ -223,7 +223,7 @@ type Consumer struct {
 	Backoff []time.Duration `yaml:"backoff"`
 	// MaxAckPending caps the number of unacknowledged messages in flight for each consumer.
 	MaxAckPending int `yaml:"max_ack_pending"`
-	// DLQSubject is the optional subject where permanently failed messages are published with Relay-* headers; requires a positive max_deliver.
+	// DLQSubject is the optional subject where Trowel attempts a best-effort publish of permanently failed messages with `Relay-*` headers before terminating them; requires a positive `max_deliver`.
 	DLQSubject string `yaml:"dlq_subject"`
 }
 

@@ -92,15 +92,20 @@ type page struct {
 }
 
 type link struct {
-	dest string
-	line int // zero-based line in body
+	dest   string
+	line   int  // zero-based line in body
+	counts bool // whether this link renders as a live usage (false for unreferenced ref definitions)
 }
 
 var (
-	designDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/[^/]+|raw\.githubusercontent\.com/wyrd-company/trowel/[^/]+)/docs/`)
+	// Matches GitHub blob/tree/raw and raw.githubusercontent.com URLs pointing into docs/,
+	// including slash-containing refs such as epic/release-0.4.0.
+	designDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/`)
 	sameSiteURL   = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
 	htmlAttrURL   = regexp.MustCompile(`(?i)\b(?:href|src)\s*=\s*["']([^"']+)["']`)
-	refDefRe      = regexp.MustCompile(`^[ ]{0,3}\[([^\]]+)\]:[ \t]*(\S+)`)
+	autolinkRe    = regexp.MustCompile(`<(https?://[^<>\s]+)>`)
+	refDefSameLn  = regexp.MustCompile(`^[ ]{0,3}\[([^\]]+)\]:[ \t]*(\S+)`)
+	refDefLabelLn = regexp.MustCompile(`^[ ]{0,3}\[([^\]]+)\]:[ \t]*$`)
 	envRefRe      = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
 
@@ -182,7 +187,6 @@ func check(dir string) ([]string, string, error) {
 		}
 	}
 
-	// Track assets named by a product field or linked by exact relative path from an owning-product page.
 	usedByProduct := map[string]bool{}
 	for key, p := range m.Products {
 		fields := map[string]string{
@@ -214,7 +218,7 @@ func check(dir string) ([]string, string, error) {
 		}
 		for _, l := range pg.links {
 			linkCount++
-			if msg := resolveLink(pg, l.dest, pages, listed, usedByProduct, validProduct); msg != "" {
+			if msg := resolveLink(pg, l, pages, listed, usedByProduct, validProduct); msg != "" {
 				report("%s:%d: link %s %s", rel, pg.line+l.line, l.dest, msg)
 			}
 		}
@@ -289,7 +293,8 @@ func checkNav(m manifest, pages map[string]*page) []string {
 	return problems
 }
 
-func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map[string]bool, validProduct bool) string {
+func resolveLink(pg *page, l link, pages map[string]*page, listed, used map[string]bool, validProduct bool) string {
+	dest := l.dest
 	u, err := url.Parse(dest)
 	if err != nil {
 		return "cannot be parsed: " + err.Error()
@@ -314,13 +319,11 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 			return "uses a root-relative same-product link; use a file-relative link instead"
 		}
 		if strings.HasPrefix(u.Path, "/docs/") && len(u.Path) > len("/docs/") {
-			// Cross-product wyrd.foo link such as /docs/wyrwood.
 			return ""
 		}
 		return "is absolute; link to same-product pages and assets by a path relative to the page"
 	}
 
-	// Preserve raw path without percent-decoding so publisher used-assets matching stays exact.
 	rawPath := dest
 	if i := strings.IndexAny(rawPath, "?#"); i >= 0 {
 		rawPath = rawPath[:i]
@@ -349,7 +352,6 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 	if !listed[target] {
 		return "names " + target + ", which docs.yml assets does not list, so wyrd.foo does not publish it"
 	}
-	// wyrd.foo's publisher checks that the exact unescaped relative path occurs in the owning page.
 	expectedRel, err := filepath.Rel(filepath.Dir(filepath.FromSlash(pg.rel)), filepath.FromSlash(target))
 	if err != nil {
 		return "cannot compute relative path to " + target
@@ -358,7 +360,7 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 	if rawPath != expectedRel {
 		return fmt.Sprintf("uses %q instead of the exact relative asset path %q required by wyrd.foo", rawPath, expectedRel)
 	}
-	if validProduct && strings.Contains(pg.body, expectedRel) {
+	if validProduct && l.counts && strings.Contains(pg.body, expectedRel) {
 		used[target] = true
 	}
 	return ""
@@ -366,12 +368,8 @@ func resolveLink(pg *page, dest string, pages map[string]*page, listed, used map
 
 func checkExamples(dir string) (int, []string) {
 	exDir := filepath.Join(dir, "examples")
-	entries, err := os.ReadDir(exDir)
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(exDir); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
-	}
-	if err != nil {
-		return 0, []string{fmt.Sprintf("examples: %v", err)}
 	}
 
 	var problems []string
@@ -379,31 +377,44 @@ func checkExamples(dir string) (int, []string) {
 	var baseTutorial []byte
 	var snippets []config.Source
 
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	err := filepath.WalkDir(exDir, func(full string, d fs.DirEntry, err error) error {
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("examples: %v", err))
+			return nil
 		}
-		name := e.Name()
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
 		if !strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml") {
-			continue
+			return nil
 		}
+		rel, err := filepath.Rel(dir, full)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("examples: %v", err))
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
 		count++
-		full := filepath.Join(exDir, name)
 		raw, err := os.ReadFile(full)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("examples/%s: %v", name, err))
-			continue
+			problems = append(problems, fmt.Sprintf("%s: %v", rel, err))
+			return nil
 		}
-		if name == "tutorial-trowel.yml" {
+		if rel == "examples/tutorial-trowel.yml" {
 			baseTutorial = raw
 		}
 		if strings.Contains(name, "snippet") {
-			snippets = append(snippets, config.Source{Path: "examples/" + name, Raw: raw})
-			continue
+			snippets = append(snippets, config.Source{Path: rel, Raw: raw})
+			return nil
 		}
-		if err := validateExampleSources([]config.Source{{Path: "examples/" + name, Raw: raw}}); err != nil {
-			problems = append(problems, fmt.Sprintf("examples/%s: invalid configuration: %v", name, err))
+		if err := validateExampleSources([]config.Source{{Path: rel, Raw: raw}}); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: invalid configuration: %v", rel, err))
 		}
+		return nil
+	})
+	if err != nil {
+		problems = append(problems, fmt.Sprintf("examples: %v", err))
 	}
 
 	for _, sn := range snippets {
@@ -506,6 +517,15 @@ func readPage(file, rel string) (*page, error) {
 	return pg, nil
 }
 
+type refDef struct {
+	dest string
+	line int
+}
+
+func normalizeRefLabel(label string) string {
+	return strings.ToLower(strings.Join(strings.Fields(label), " "))
+}
+
 func parseBody(pg *page) {
 	lines := strings.Split(pg.body, "\n")
 	inFence := false
@@ -513,7 +533,14 @@ func parseBody(pg *page) {
 	fenceLen := 0
 	counts := map[string]int{}
 
-	for i, line := range lines {
+	// First pass: strip fenced code blocks, collect headings and reference definitions
+	// (both single-line and multiline "[label]:\n  dest"), building a masked stream
+	// with identical line count for multiline inline link and autolink scanning.
+	refDefs := map[string]refDef{}
+	maskedLines := make([]string, len(lines))
+
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		trimmed := strings.TrimLeft(line, " \t")
 		if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
 			ch := trimmed[0]
@@ -521,15 +548,17 @@ func parseBody(pg *page) {
 			for n < len(trimmed) && trimmed[n] == ch {
 				n++
 			}
-			if !inFence {
-				inFence = true
-				fenceChar = ch
-				fenceLen = n
-				continue
-			}
-			if ch == fenceChar && n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
-				inFence = false
-				continue
+			if n >= 3 {
+				if !inFence {
+					inFence = true
+					fenceChar = ch
+					fenceLen = n
+					continue
+				}
+				if ch == fenceChar && n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
+					inFence = false
+					continue
+				}
 			}
 		}
 		if inFence {
@@ -555,68 +584,143 @@ func parseBody(pg *page) {
 			}
 		}
 
-		// Markdown reference link definitions: [label]: dest "optional title"
-		if m := refDefRe.FindStringSubmatch(line); m != nil {
-			dest := strings.TrimSpace(m[2])
-			if strings.HasPrefix(dest, "<") && strings.HasSuffix(dest, ">") {
-				dest = dest[1 : len(dest)-1]
-			}
+		// Single-line reference definition: [label]: dest
+		if m := refDefSameLn.FindStringSubmatch(line); m != nil {
+			key := normalizeRefLabel(m[1])
+			dest := unwrapAngleDest(m[2])
 			if dest != "" {
-				pg.links = append(pg.links, link{dest: dest, line: i})
+				if _, exists := refDefs[key]; !exists {
+					refDefs[key] = refDef{dest: dest, line: i}
+				}
 			}
 			continue
 		}
 
-		// Strip inline code spans before scanning inline links and HTML attributes.
-		cleaned := stripInlineCode(line)
-		for _, dest := range extractMarkdownLinks(cleaned) {
-			pg.links = append(pg.links, link{dest: dest, line: i})
+		// Multiline reference definition:
+		// [label]:
+		//   dest
+		if m := refDefLabelLn.FindStringSubmatch(line); m != nil && i+1 < len(lines) {
+			nextFields := strings.Fields(lines[i+1])
+			if len(nextFields) > 0 {
+				key := normalizeRefLabel(m[1])
+				dest := unwrapAngleDest(nextFields[0])
+				if dest != "" {
+					if _, exists := refDefs[key]; !exists {
+						refDefs[key] = refDef{dest: dest, line: i + 1}
+					}
+					i++ // consume destination line
+					continue
+				}
+			}
 		}
-		for _, m := range htmlAttrURL.FindAllStringSubmatch(cleaned, -1) {
-			pg.links = append(pg.links, link{dest: m[1], line: i})
-		}
+
+		maskedLines[i] = line
+	}
+
+	// Replace inline code spans across the masked body with spaces (preserving newlines)
+	// so multiline links and code spans inside link labels never confuse the scanner.
+	masked := maskInlineCode(strings.Join(maskedLines, "\n"))
+
+	// Scan inline links, reference usages, autolinks, and HTML href/src across masked text.
+	usedRefs := map[string]bool{}
+	scanMarkdownLinks(masked, refDefs, usedRefs, &pg.links)
+
+	for _, m := range autolinkRe.FindAllStringSubmatchIndex(masked, -1) {
+		dest := masked[m[2]:m[3]]
+		ln := strings.Count(masked[:m[0]], "\n")
+		pg.links = append(pg.links, link{dest: dest, line: ln, counts: true})
+	}
+	for _, m := range htmlAttrURL.FindAllStringSubmatchIndex(masked, -1) {
+		dest := masked[m[2]:m[3]]
+		ln := strings.Count(masked[:m[0]], "\n")
+		pg.links = append(pg.links, link{dest: dest, line: ln, counts: true})
+	}
+
+	// Validate every reference definition; count it as an active asset usage only if referenced.
+	for _, key := range sortedKeys(refDefs) {
+		rd := refDefs[key]
+		pg.links = append(pg.links, link{dest: rd.dest, line: rd.line, counts: usedRefs[key]})
 	}
 }
 
-func stripInlineCode(line string) string {
-	var b strings.Builder
+func unwrapAngleDest(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") && len(s) >= 2 {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// maskInlineCode replaces CommonMark inline code spans with spaces while preserving
+// newlines, so line offsets remain exact and backticks inside code never break link parsing.
+func maskInlineCode(s string) string {
+	out := []byte(s)
 	i := 0
-	for i < len(line) {
-		if line[i] != '`' {
-			b.WriteByte(line[i])
+	for i < len(s) {
+		if s[i] == '\\' && i+1 < len(s) {
+			i += 2
+			continue
+		}
+		if s[i] != '`' {
 			i++
 			continue
 		}
 		ticks := 0
-		for i+ticks < len(line) && line[i+ticks] == '`' {
+		for i+ticks < len(s) && s[i+ticks] == '`' {
 			ticks++
 		}
-		delim := strings.Repeat("`", ticks)
-		end := strings.Index(line[i+ticks:], delim)
-		if end < 0 {
-			b.WriteString(delim)
+		// Find a matching run of EXACTLY ticks backticks.
+		j := i + ticks
+		found := -1
+		for j < len(s) {
+			if s[j] != '`' {
+				j++
+				continue
+			}
+			run := 0
+			for j+run < len(s) && s[j+run] == '`' {
+				run++
+			}
+			if run == ticks {
+				found = j + run
+				break
+			}
+			j += run
+		}
+		if found < 0 {
 			i += ticks
 			continue
 		}
-		i = i + ticks + end + ticks
+		for k := i; k < found; k++ {
+			if out[k] != '\n' {
+				out[k] = ' '
+			}
+		}
+		i = found
 	}
-	return b.String()
+	return string(out)
 }
 
-func extractMarkdownLinks(line string) []string {
-	var dests []string
+func scanMarkdownLinks(s string, refDefs map[string]refDef, usedRefs map[string]bool, out *[]link) {
 	i := 0
-	for i < len(line) {
-		open := strings.IndexByte(line[i:], '[')
-		if open < 0 {
-			break
+	for i < len(s) {
+		if s[i] == '\\' && i+1 < len(s) {
+			i += 2
+			continue
 		}
-		pos := i + open + 1
+		if s[i] != '[' {
+			i++
+			continue
+		}
+		labelStart := i + 1
+		pos := labelStart
 		depth := 1
-		for pos < len(line) && depth > 0 {
-			switch line[pos] {
-			case '\\':
-				pos++
+		for pos < len(s) && depth > 0 {
+			if s[pos] == '\\' && pos+1 < len(s) {
+				pos += 2
+				continue
+			}
+			switch s[pos] {
 			case '[':
 				depth++
 			case ']':
@@ -624,44 +728,140 @@ func extractMarkdownLinks(line string) []string {
 			}
 			pos++
 		}
-		if depth != 0 || pos >= len(line) || line[pos] != '(' {
-			i = i + open + 1
+		if depth != 0 {
+			i++
 			continue
 		}
-		pos++ // skip '('
+		labelEnd := pos - 1
+		labelText := s[labelStart:labelEnd]
+		ln := strings.Count(s[:i], "\n")
+
+		// 1. Inline link/image: [text](dest) — may span multiple lines.
+		if pos < len(s) && s[pos] == '(' {
+			dest, endPos, ok := parseInlineDest(s, pos+1)
+			if ok {
+				if dest != "" {
+					*out = append(*out, link{dest: dest, line: ln, counts: true})
+				}
+				i = endPos
+				continue
+			}
+		}
+
+		// 2. Full or collapsed reference link: [text][label] or [label][]
+		if pos < len(s) && s[pos] == '[' {
+			rStart := pos + 1
+			rPos := rStart
+			for rPos < len(s) && s[rPos] != ']' && s[rPos] != '[' {
+				if s[rPos] == '\\' && rPos+1 < len(s) {
+					rPos += 2
+					continue
+				}
+				rPos++
+			}
+			if rPos < len(s) && s[rPos] == ']' {
+				refLabel := s[rStart:rPos]
+				if strings.TrimSpace(refLabel) == "" {
+					refLabel = labelText
+				}
+				key := normalizeRefLabel(refLabel)
+				if _, ok := refDefs[key]; ok {
+					usedRefs[key] = true
+				}
+				i = rPos + 1
+				continue
+			}
+		}
+
+		// 3. Shortcut reference link: [label]
+		key := normalizeRefLabel(labelText)
+		if _, ok := refDefs[key]; ok {
+			usedRefs[key] = true
+			i = pos
+			continue
+		}
+
+		i++
+	}
+}
+
+func parseInlineDest(s string, pos int) (string, int, bool) {
+	// Skip leading whitespace (including newlines).
+	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n') {
+		pos++
+	}
+	if pos >= len(s) {
+		return "", pos, false
+	}
+	var dest string
+	if s[pos] == '<' {
+		pos++
 		start := pos
-		pdepth := 1
-		for pos < len(line) && pdepth > 0 {
-			switch line[pos] {
-			case '\\':
-				pos++
-			case '(':
+		for pos < len(s) && s[pos] != '>' && s[pos] != '\n' {
+			if s[pos] == '\\' && pos+1 < len(s) {
+				pos += 2
+				continue
+			}
+			pos++
+		}
+		if pos >= len(s) || s[pos] != '>' {
+			return "", pos, false
+		}
+		dest = s[start:pos]
+		pos++
+	} else {
+		start := pos
+		pdepth := 0
+		for pos < len(s) {
+			if s[pos] == '\\' && pos+1 < len(s) {
+				pos += 2
+				continue
+			}
+			if s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n' {
+				break
+			}
+			if s[pos] == '(' {
 				pdepth++
-			case ')':
+			} else if s[pos] == ')' {
+				if pdepth == 0 {
+					break
+				}
 				pdepth--
 			}
 			pos++
 		}
-		if pdepth != 0 {
-			break
-		}
-		raw := strings.TrimSpace(line[start : pos-1])
-		// Drop optional Markdown link title after whitespace.
-		if raw != "" {
-			if strings.HasPrefix(raw, "<") {
-				if gt := strings.IndexByte(raw, '>'); gt > 0 {
-					raw = raw[1:gt]
-				}
-			} else if sp := strings.IndexAny(raw, " \t"); sp > 0 {
-				raw = raw[:sp]
-			}
-			if raw != "" {
-				dests = append(dests, raw)
-			}
-		}
-		i = pos
+		dest = s[start:pos]
 	}
-	return dests
+
+	// Skip optional title up to closing ')'.
+	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n') {
+		pos++
+	}
+	if pos < len(s) && (s[pos] == '"' || s[pos] == '\'' || s[pos] == '(') {
+		closeCh := s[pos]
+		if closeCh == '(' {
+			closeCh = ')'
+		}
+		pos++
+		for pos < len(s) && s[pos] != closeCh {
+			if s[pos] == '\\' && pos+1 < len(s) {
+				pos += 2
+				continue
+			}
+			pos++
+		}
+		if pos >= len(s) {
+			return "", pos, false
+		}
+		pos++
+		for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n') {
+			pos++
+		}
+	}
+	if pos >= len(s) || s[pos] != ')' {
+		return "", pos, false
+	}
+	return strings.TrimSpace(dest), pos + 1, true
 }
 
 func stripInlineMarkdown(s string) string {

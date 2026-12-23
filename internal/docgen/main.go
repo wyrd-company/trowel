@@ -94,11 +94,16 @@ func generateAll(root string) (map[string][]byte, []byte, error) {
 		return nil
 	}
 
-	cfgDoc, err := generateConfigReference(root)
+	appMeta, err := parseAppSource(filepath.Join(root, "internal", "app", "app.go"))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cfgDoc, err := generateConfigReference(root, appMeta)
 	if err := add("configuration-reference.md", cfgDoc, err); err != nil {
 		return nil, nil, err
 	}
-	cliDoc, err := generateCLIAndEndpointsReference(root)
+	cliDoc, err := generateCLIAndEndpointsReference(root, appMeta)
 	if err := add("command-line-and-endpoints.md", cliDoc, err); err != nil {
 		return nil, nil, err
 	}

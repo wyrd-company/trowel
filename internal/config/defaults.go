@@ -18,12 +18,14 @@ const (
 	DefaultReadHeaderTimeout = 10 * time.Second
 	DefaultMaxBodyBytes      = 10 << 20
 	DefaultNATSURL           = "nats://127.0.0.1:4222"
+	DefaultNATSName          = "trowel"
 	DefaultAckWait           = 30 * time.Second
 	DefaultMaxDeliver        = 5
 	DefaultMaxAckPending     = 64
 	DefaultHTTPTimeout       = 30 * time.Second
 	DefaultCommandTimeout    = 60 * time.Second
 	DefaultHTTPMethod        = "POST"
+	DefaultHMACAlgorithm     = "sha256"
 	DefaultEncoding          = "hex"
 	DefaultTolerance         = 5 * time.Minute
 	DefaultEnvPrefix         = "RELAY_HEADER_"
@@ -44,7 +46,7 @@ func (c *Config) applyDefaults() {
 		c.NATS.URL = DefaultNATSURL
 	}
 	if c.NATS.Name == "" {
-		c.NATS.Name = "trowel"
+		c.NATS.Name = DefaultNATSName
 	}
 	if v := c.Vault; v != nil {
 		v.Address = strings.TrimRight(v.Address, "/")
@@ -120,7 +122,7 @@ func applyHMACDefaults(h *HMAC) {
 		return
 	}
 	if h.Algorithm == "" {
-		h.Algorithm = "sha256"
+		h.Algorithm = DefaultHMACAlgorithm
 	}
 	if h.Encoding == "" {
 		h.Encoding = DefaultEncoding

@@ -118,6 +118,26 @@ func TestCheckDetectsRemovedSoleAssetLink(t *testing.T) {
 	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
 }
 
+func TestCheckRejectsUnreferencedAssetDefinition(t *testing.T) {
+	dir := setupFixture(t)
+	tutPath := filepath.Join(dir, "tutorial.md")
+	data, err := os.ReadFile(tutPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace live image link with an unreferenced reference definition.
+	updated := strings.Replace(string(data), "![Demo](assets/demo.gif)", "[unused-demo]: assets/demo.gif", 1)
+	if err := os.WriteFile(tutPath, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, _, err := check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
+}
+
 func TestCheckRejectsPercentEncodedAssetPath(t *testing.T) {
 	dir := setupFixture(t)
 	tutPath := filepath.Join(dir, "tutorial.md")
@@ -138,7 +158,7 @@ func TestCheckRejectsPercentEncodedAssetPath(t *testing.T) {
 	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
 }
 
-func TestCheckRejectsBrokenAndDesignDocReferenceLinks(t *testing.T) {
+func TestCheckRejectsMultilineLinksReferenceDefsAutolinksAndSlashRefs(t *testing.T) {
 	dir := setupFixture(t)
 	ovPath := filepath.Join(dir, "overview.md")
 	body := `---
@@ -148,10 +168,14 @@ product: trowel
 
 ## Architecture
 
-See [missing page][missing] and [design doc][design].
+` + "`code`" + ` followed by [inline broken](missing-after-code.md).
 
-[missing]: non-existent-handbook.md
-[design]: https://github.com/wyrd-company/trowel/blob/main/docs/technical-designs/spec.yml
+See [multiline
+link](missing-multiline.md), [missing ref][missing], [design ref][design], and autolink <https://github.com/wyrd-company/trowel/blob/epic/release-0.4.0/docs/technical-designs/spec.yml>.
+
+[missing]:
+  non-existent-handbook.md
+[design]: https://github.com/wyrd-company/trowel/blob/epic/release-0.4.0/docs/design/other.yml
 `
 	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -161,8 +185,11 @@ See [missing page][missing] and [design doc][design].
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	assertContains(t, problems, "names a page that does not exist")
-	assertContains(t, problems, "design documents, which are not published")
+	assertContains(t, problems, "missing-after-code.md names a page that does not exist")
+	assertContains(t, problems, "missing-multiline.md names a page that does not exist")
+	assertContains(t, problems, "non-existent-handbook.md names a page that does not exist")
+	assertContains(t, problems, "docs/technical-designs/spec.yml points into the design documents")
+	assertContains(t, problems, "docs/design/other.yml points into the design documents")
 }
 
 func TestCheckRejectsSameProductAbsoluteAndDesignDocLinks(t *testing.T) {
@@ -190,10 +217,13 @@ Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd
 	assertContains(t, problems, "names a heading tutorial.md does not have")
 }
 
-func TestCheckRejectsInvalidExampleYAML(t *testing.T) {
+func TestCheckRejectsInvalidNestedExampleYAML(t *testing.T) {
 	dir := setupFixture(t)
-	bad := filepath.Join(dir, "examples", "sample.yml")
-	if err := os.WriteFile(bad, []byte("unknown_field: true\n"), 0o644); err != nil {
+	nestedDir := filepath.Join(dir, "examples", "nested")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nestedDir, "bad.yml"), []byte("unknown_field: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -201,7 +231,7 @@ func TestCheckRejectsInvalidExampleYAML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	assertContains(t, problems, "examples/sample.yml: invalid configuration")
+	assertContains(t, problems, "examples/nested/bad.yml: invalid configuration")
 }
 
 func assertContains(t *testing.T, problems []string, want string) {

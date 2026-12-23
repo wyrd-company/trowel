@@ -25,6 +25,15 @@ type metricDef struct {
 	desc string
 }
 
+type appMeta struct {
+	flags         []cliFlag
+	logLevels     []string
+	metrics       []metricDef
+	configFlag    string
+	configEnv     string
+	configDefault string
+}
+
 type routeDef struct {
 	pattern  string
 	statuses []int
@@ -55,17 +64,13 @@ var httpStatusConstants = map[string]int{
 	"StatusGatewayTimeout":        http.StatusGatewayTimeout,
 }
 
-func generateCLIAndEndpointsReference(root string) ([]byte, error) {
-	appPath := filepath.Join(root, "internal", "app", "app.go")
+func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) {
 	serverPath := filepath.Join(root, "internal", "server", "server.go")
 	webhookPath := filepath.Join(root, "internal", "webhook", "handler.go")
 	metricsPath := filepath.Join(root, "internal", "relay", "metrics.go")
 	relayPath := filepath.Join(root, "internal", "relay", "relay.go")
 
-	flags, logLevels, appMetrics, err := parseAppSource(appPath)
-	if err != nil {
-		return nil, err
-	}
+	flags, logLevels, appMetrics := app.flags, app.logLevels, app.metrics
 	healthRoutes, err := parseHealthRoutes(serverPath)
 	if err != nil {
 		return nil, err
@@ -100,7 +105,7 @@ func generateCLIAndEndpointsReference(root string) ([]byte, error) {
 	b.WriteString("## Environment variables\n\n")
 	b.WriteString("| Variable | Accepted values | Default | Purpose |\n")
 	b.WriteString("| --- | --- | --- | --- |\n")
-	b.WriteString("| `TROWEL_CONFIG` | file path | `config.yml` | Path to the YAML configuration file when `-config` is omitted. |\n")
+	fmt.Fprintf(b, "| `%s` | file path | `%s` | Path to the YAML configuration file when `-%s` is omitted. |\n", app.configEnv, app.configDefault, app.configFlag)
 	fmt.Fprintf(b, "| `TROWEL_LOG_LEVEL` | %s | `info` | JSON log level written to stderr and exported when OpenTelemetry logs are enabled. |\n", formatCodeList(logLevels))
 	b.WriteString("| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://...` or `https://...` | unset | Enables OTLP export for traces, metrics, and logs. The URL scheme selects TLS (`https://`) or plaintext (`http://`). |\n")
 	b.WriteString("| `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` | `http://...` or `https://...` | unset | Enables OTLP export for one signal (`TRACES`, `METRICS`, or `LOGS`). |\n")
@@ -190,7 +195,7 @@ func generateCLIAndEndpointsReference(root string) ([]byte, error) {
 	b.WriteString("| `TRACEPARENT`, `TRACESTATE`, `BAGGAGE` | W3C trace context for the current delivery attempt, overriding inherited or `command.env` values. |\n\n")
 
 	b.WriteString("## Dead-letter headers\n\n")
-	b.WriteString("When a message exhausts `max_deliver` or fails a relay transform and `dlq_subject` is set, Trowel publishes the original payload to `dlq_subject` with these headers before terminating the message:\n\n")
+	b.WriteString("When a message exhausts `max_deliver` or fails a relay transform and `dlq_subject` is set, Trowel attempts a best-effort publish of the original payload to `dlq_subject` with these headers, then terminates the message even if the dead-letter publish fails (so a full or unavailable DLQ cannot stall the consumer):\n\n")
 	b.WriteString("| Header | Meaning |\n")
 	b.WriteString("| --- | --- |\n")
 	dlqDesc := map[string]string{
@@ -257,15 +262,14 @@ var nonRegistrationFlagSetMethods = map[string]bool{
 	"PrintDefaults": true,
 }
 
-func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
+func parseAppSource(filename string) (appMeta, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, nil, 0)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("parse %s: %w", filename, err)
+		return appMeta{}, fmt.Errorf("parse %s: %w", filename, err)
 	}
-	var flags []cliFlag
+	var meta appMeta
 	var levels []string
-	var metrics []metricDef
 	var parseErr error
 
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -294,17 +298,31 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 						parseErr = fmt.Errorf("%s: fs.String must use string literals for name and description", filename)
 						return false
 					}
-					def := "`config.yml`"
+					def := ""
 					if call, ok := x.Args[1].(*ast.CallExpr); ok && len(call.Args) == 2 {
 						envKey, _ := stringLit(call.Args[0])
 						defVal, _ := stringLit(call.Args[1])
-						if envKey != "" && defVal != "" {
-							def = fmt.Sprintf("`%s` (or `%s`)", defVal, envKey)
+						if envKey == "" || defVal == "" {
+							parseErr = fmt.Errorf("%s: fs.String default helper for %q must use string literals", filename, name)
+							return false
+						}
+						def = fmt.Sprintf("`%s` (or `%s`)", defVal, envKey)
+						if name == "config" {
+							meta.configFlag = name
+							meta.configEnv = envKey
+							meta.configDefault = defVal
 						}
 					} else if lit, ok := stringLit(x.Args[1]); ok {
 						def = "`" + lit + "`"
+						if name == "config" {
+							meta.configFlag = name
+							meta.configDefault = lit
+						}
+					} else {
+						parseErr = fmt.Errorf("%s: unsupported default expression for fs.String %q", filename, name)
+						return false
 					}
-					flags = append(flags, cliFlag{name: name, kind: "string", def: def, desc: desc})
+					meta.flags = append(meta.flags, cliFlag{name: name, kind: "string", def: def, desc: desc})
 				case "Bool":
 					if len(x.Args) != 3 {
 						parseErr = fmt.Errorf("%s: unexpected fs.Bool arity %d", filename, len(x.Args))
@@ -320,7 +338,7 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 					if bIdent, ok := x.Args[1].(*ast.Ident); ok {
 						def = "`" + bIdent.Name + "`"
 					}
-					flags = append(flags, cliFlag{name: name, kind: "bool", def: def, desc: desc})
+					meta.flags = append(meta.flags, cliFlag{name: name, kind: "bool", def: def, desc: desc})
 				default:
 					parseErr = fmt.Errorf("%s: unsupported flag registration fs.%s; extend internal/docgen/cli.go to document it", filename, sel.Sel.Name)
 					return false
@@ -328,7 +346,7 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 			}
 			if sel.Sel.Name == "Int64Counter" || sel.Sel.Name == "Float64Histogram" {
 				if m, ok := parseMetricCall(x); ok {
-					metrics = append(metrics, m)
+					meta.metrics = append(meta.metrics, m)
 				}
 			}
 		case *ast.FuncDecl:
@@ -351,10 +369,13 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 	})
 
 	if parseErr != nil {
-		return nil, nil, nil, parseErr
+		return appMeta{}, parseErr
 	}
-	if len(flags) == 0 {
-		return nil, nil, nil, fmt.Errorf("no CLI flags found in %s", filename)
+	if len(meta.flags) == 0 {
+		return appMeta{}, fmt.Errorf("no CLI flags found in %s", filename)
+	}
+	if meta.configFlag == "" || meta.configEnv == "" || meta.configDefault == "" {
+		return appMeta{}, fmt.Errorf("config flag metadata not found in %s", filename)
 	}
 	orderedLevels := []string{"debug", "info"}
 	for _, lv := range levels {
@@ -362,7 +383,8 @@ func parseAppSource(filename string) ([]cliFlag, []string, []metricDef, error) {
 			orderedLevels = append(orderedLevels, lv)
 		}
 	}
-	return flags, orderedLevels, metrics, nil
+	meta.logLevels = orderedLevels
+	return meta, nil
 }
 
 func parseHealthRoutes(filename string) ([]routeDef, error) {
