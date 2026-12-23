@@ -114,7 +114,9 @@ func TestCheckDetectsRemovedOrCommentedSoleAssetLink(t *testing.T) {
 		{"removed", "", ""},
 		{"html-commented", "<!-- ![Demo](assets/demo.gif) -->", ""},
 		{"unreferenced-ref-def", "[unused-demo]: assets/demo.gif", ""},
-		{"raw-html-img", `<img src="assets/demo.gif" alt="Demo">`, "uses a relative src in raw HTML"},
+		{"raw-html-img", `<img src="assets/demo.gif" alt="Demo">`, "uses a local src in raw HTML"},
+		{"raw-html-img-unquoted", `<div><img src=assets/demo.gif alt=Demo></div>`, "uses a local src in raw HTML"},
+		{"raw-html-img-root-relative", `<img src="/docs/trowel/missing.gif" alt="Demo">`, "uses a local src in raw HTML"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := setupFixture(t)
@@ -311,6 +313,53 @@ product: trowel
 	for _, p := range problems {
 		if strings.Contains(p, "#run-with-validate ") {
 			t.Fatalf("valid smartypants heading slug #run-with-validate should not fail, got: %s", p)
+		}
+	}
+}
+
+func TestCheckRejectsMarkdownPageAsImageAndChangelogBrokenLinks(t *testing.T) {
+	dir := setupFixture(t)
+	ovPath := filepath.Join(dir, "overview.md")
+	body := `---
+title: Overview
+product: trowel
+---
+
+## Architecture
+
+Two-line
+heading
+-------
+
+## Check <https://example.com>
+
+Bad image: ![Not an image](tutorial.md) and ![Not an image yaml](examples/sample.yml).
+Bad headings: [bad setext](#two-line-heading) and [bad autolink](#check-).
+Good headings: [good setext](#two-lineheading) and [good autolink](#check-httpsexamplecom).
+`
+	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clPath := filepath.Join(dir, "CHANGELOG.md")
+	if err := os.WriteFile(clPath, []byte("# Changelog\n\n## 0.1.2\n\nSee [Migration](missing-guide.md#setup) and [Bad local](#missing-local).\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, _, err := check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, "tutorial.md uses a Markdown page as an image source")
+	assertContains(t, problems, "examples/sample.yml names examples/sample.yml, which is not an image asset")
+	assertContains(t, problems, "#two-line-heading names a heading this page does not have")
+	assertContains(t, problems, "#check- names a heading this page does not have")
+	assertContains(t, problems, "CHANGELOG.md:5: link missing-guide.md#setup names a page that does not exist")
+	assertContains(t, problems, "CHANGELOG.md:5: link #missing-local names a heading this page does not have")
+	for _, wantOK := range []string{"#two-lineheading ", "#check-httpsexamplecom "} {
+		for _, p := range problems {
+			if strings.Contains(p, wantOK) {
+				t.Fatalf("valid heading slug %q should not fail, got: %s", wantOK, p)
+			}
 		}
 	}
 }

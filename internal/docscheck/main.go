@@ -28,6 +28,7 @@ import (
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
 	"github.com/yuin/goldmark/v2/util"
+	xnethtml "golang.org/x/net/html"
 	"gopkg.in/yaml.v3"
 
 	"github.com/wyrd-company/trowel/internal/config"
@@ -100,6 +101,7 @@ type page struct {
 type link struct {
 	dest       string
 	line       int // zero-based line in body
+	isImage    bool
 	rawHTMLSrc bool
 }
 
@@ -108,11 +110,19 @@ var (
 	// including slash-containing refs such as epic/release-0.4.0.
 	designDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/`)
 	sameSiteURL   = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
-	htmlHrefURL   = regexp.MustCompile(`(?i)\bhref\s*=\s*["']([^"']+)["']`)
-	htmlSrcURL    = regexp.MustCompile(`(?i)\bsrc\s*=\s*["']([^"']+)["']`)
-	htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
 	envRefRe      = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
+
+var imageExts = map[string]bool{
+	".avif": true,
+	".gif":  true,
+	".ico":  true,
+	".jpeg": true,
+	".jpg":  true,
+	".png":  true,
+	".svg":  true,
+	".webp": true,
+}
 
 var allowedSections = map[string]bool{
 	"Users":          true,
@@ -150,8 +160,14 @@ func check(dir string) ([]string, string, error) {
 	}
 
 	pages := map[string]*page{}
-	var changelogAnchors map[string]bool
+	var changelogPage *page
 	var others []string
+	defaultProduct := ""
+	if len(m.Products) == 1 {
+		for k := range m.Products {
+			defaultProduct = k
+		}
+	}
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -164,12 +180,12 @@ func check(dir string) ([]string, string, error) {
 		switch {
 		case rel == "docs.yml":
 		case rel == changelog:
-			anchors, err := readChangelogAnchors(p)
+			pg, err := readChangelog(p, rel, defaultProduct)
 			if err != nil {
 				report("%s: %v", rel, err)
 				return nil
 			}
-			changelogAnchors = anchors
+			changelogPage = pg
 		case strings.HasSuffix(rel, ".md"):
 			pg, err := readPage(p, rel)
 			if err != nil {
@@ -224,6 +240,11 @@ func check(dir string) ([]string, string, error) {
 		}
 	}
 
+	var changelogAnchors map[string]bool
+	if changelogPage != nil {
+		changelogAnchors = changelogPage.anchors
+	}
+
 	linkCount := 0
 	for _, rel := range sortedKeys(pages) {
 		pg := pages[rel]
@@ -235,6 +256,14 @@ func check(dir string) ([]string, string, error) {
 			linkCount++
 			if msg := resolveLink(pg, l, pages, changelogAnchors, listed, usedByProduct, validProduct); msg != "" {
 				report("%s:%d: link %s %s", rel, pg.line+l.line, l.dest, msg)
+			}
+		}
+	}
+	if changelogPage != nil {
+		for _, l := range changelogPage.links {
+			linkCount++
+			if msg := resolveLink(changelogPage, l, pages, changelogAnchors, listed, usedByProduct, false); msg != "" {
+				report("%s:%d: link %s %s", changelogPage.rel, changelogPage.line+l.line, l.dest, msg)
 			}
 		}
 	}
@@ -315,8 +344,14 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		return "cannot be parsed: " + err.Error()
 	}
 	if l.rawHTMLSrc {
-		if u.Scheme == "" && u.Host == "" && !strings.HasPrefix(u.Path, "/") {
-			return "uses a relative src in raw HTML, which wyrd.foo does not rewrite; use a Markdown image instead"
+		if u.Scheme == "" && u.Host == "" {
+			return "uses a local src in raw HTML, which wyrd.foo does not rewrite or verify; use a Markdown image instead"
+		}
+		if designDocsURL.MatchString(dest) && !strings.Contains(dest, "/docs/user/") {
+			return "points into the design documents, which are not published"
+		}
+		if sameSiteURL.MatchString(dest) {
+			return "uses a full wyrd.foo URL for a same-product link; use a file-relative link instead"
 		}
 		return ""
 	}
@@ -330,13 +365,19 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		return ""
 	}
 	if u.Path == "" {
+		if l.isImage {
+			return "has no image file path"
+		}
 		if u.Fragment != "" && !pg.anchors[u.Fragment] {
 			return "names a heading this page does not have"
 		}
 		return ""
 	}
 	if strings.HasPrefix(u.Path, "/") {
-		if u.Path == "/docs/"+pg.product || strings.HasPrefix(u.Path, "/docs/"+pg.product+"/") {
+		if l.isImage {
+			return "is an absolute image path; link to a published image asset by a path relative to the page"
+		}
+		if pg.product != "" && (u.Path == "/docs/"+pg.product || strings.HasPrefix(u.Path, "/docs/"+pg.product+"/")) {
 			return "uses a root-relative same-product link; use a file-relative link instead"
 		}
 		if strings.HasPrefix(u.Path, "/docs/") && len(u.Path) > len("/docs/") {
@@ -361,6 +402,9 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		return "points outside " + docsDir + ", which wyrd.foo does not publish"
 	}
 	if target == changelog {
+		if l.isImage {
+			return "uses a Markdown file as an image source; link to a published image asset instead"
+		}
 		if changelogAnchors == nil {
 			return "names " + changelog + ", which does not exist"
 		}
@@ -370,6 +414,9 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		return ""
 	}
 	if strings.HasSuffix(target, ".md") {
+		if l.isImage {
+			return "uses a Markdown page as an image source; link to a published image asset instead"
+		}
 		to, ok := pages[target]
 		if !ok {
 			return "names a page that does not exist"
@@ -381,6 +428,14 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 	}
 	if !listed[target] {
 		return "names " + target + ", which docs.yml assets does not list, so wyrd.foo does not publish it"
+	}
+	if l.isImage {
+		if !imageExts[strings.ToLower(path.Ext(target))] {
+			return "names " + target + ", which is not an image asset"
+		}
+		if u.Fragment != "" {
+			return "uses a fragment on an image asset"
+		}
 	}
 	expectedRel, err := filepath.Rel(filepath.Dir(filepath.FromSlash(pg.rel)), filepath.FromSlash(target))
 	if err != nil {
@@ -509,31 +564,20 @@ func syntheticEnvValue(name string) string {
 	}
 }
 
-func readChangelogAnchors(file string) (map[string]bool, error) {
+func readChangelog(file, rel, product string) (*page, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
 	content := strings.ReplaceAll(string(data), "\r\n", "\n")
+	startLine := 1
 	if strings.HasPrefix(content, "---\n") {
-		if _, body, ok := strings.Cut(strings.TrimPrefix(content, "---\n"), "\n---\n"); ok {
+		if front, body, ok := strings.Cut(strings.TrimPrefix(content, "---\n"), "\n---\n"); ok {
 			content = body
+			startLine = strings.Count(front, "\n") + 4
 		}
 	}
-	body := []byte(content)
-	doc := markdownParser.Parse(body)
-	anchors := map[string]bool{}
-	occurrences := map[string]int{}
-	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		if h, ok := n.(*ast.Heading); ok {
-			anchors[uniqueSlug(plainText(h, body), occurrences)] = true
-		}
-		return ast.WalkContinue, nil
-	})
-	return anchors, nil
+	return parseMarkdownPage(rel, product, []byte(content), startLine), nil
 }
 
 func readPage(file, rel string) (*page, error) {
@@ -562,12 +606,15 @@ func readPage(file, rel string) (*page, error) {
 	if meta.Product == "" {
 		return nil, errors.New("front matter has no product")
 	}
+	return parseMarkdownPage(rel, meta.Product, []byte(body), strings.Count(front, "\n")+4), nil
+}
 
+func parseMarkdownPage(rel, product string, body []byte, startLine int) *page {
 	pg := &page{
 		rel:     rel,
-		product: meta.Product,
-		body:    []byte(body),
-		line:    strings.Count(front, "\n") + 4,
+		product: product,
+		body:    body,
+		line:    startLine,
 		anchors: map[string]bool{},
 	}
 
@@ -594,7 +641,7 @@ func readPage(file, rel string) (*page, error) {
 		case *ast.Link:
 			pg.links = append(pg.links, link{dest: n.Destination.Str(pg.body), line: lineOf(firstOffset(n, pg.body))})
 		case *ast.Image:
-			pg.links = append(pg.links, link{dest: n.Destination.Str(pg.body), line: lineOf(firstOffset(n, pg.body))})
+			pg.links = append(pg.links, link{dest: n.Destination.Str(pg.body), line: lineOf(firstOffset(n, pg.body)), isImage: true})
 		case *ast.AutoLink:
 			dest := n.Destination.Str(pg.body)
 			if !strings.HasPrefix(dest, "mailto:") {
@@ -623,16 +670,46 @@ func readPage(file, rel string) (*page, error) {
 		}
 		return ast.WalkContinue, nil
 	})
-	return pg, nil
+	return pg
 }
 
 func collectHTMLLinks(links *[]link, raw []byte, line int) {
-	cleaned := htmlCommentRe.ReplaceAll(raw, nil)
-	for _, m := range htmlHrefURL.FindAllSubmatch(cleaned, -1) {
-		*links = append(*links, link{dest: string(m[1]), line: line})
-	}
-	for _, m := range htmlSrcURL.FindAllSubmatch(cleaned, -1) {
-		*links = append(*links, link{dest: string(m[1]), line: line, rawHTMLSrc: true})
+	z := xnethtml.NewTokenizer(bytes.NewReader(raw))
+	for {
+		tt := z.Next()
+		switch tt {
+		case xnethtml.ErrorToken:
+			return
+		case xnethtml.StartTagToken, xnethtml.SelfClosingTagToken:
+			tagBytes, hasAttr := z.TagName()
+			tag := strings.ToLower(string(tagBytes))
+			for hasAttr {
+				k, v, more := z.TagAttr()
+				hasAttr = more
+				attr := strings.ToLower(string(k))
+				val := strings.TrimSpace(string(v))
+				if val == "" {
+					continue
+				}
+				switch attr {
+				case "href":
+					if tag == "a" {
+						*links = append(*links, link{dest: val, line: line})
+					} else {
+						*links = append(*links, link{dest: val, line: line, rawHTMLSrc: true})
+					}
+				case "src":
+					*links = append(*links, link{dest: val, line: line, rawHTMLSrc: true})
+				case "srcset":
+					for _, part := range strings.Split(val, ",") {
+						fields := strings.Fields(part)
+						if len(fields) > 0 {
+							*links = append(*links, link{dest: fields[0], line: line, rawHTMLSrc: true})
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -672,8 +749,11 @@ func plainText(n ast.Node, source []byte) string {
 		case *ast.Text:
 			b.WriteString(smartypantsDashes(html.UnescapeString(string(c.Value.Bytes(source)))))
 			if c.SoftLineBreak() {
-				b.WriteByte(' ')
+				// Astro/HAST preserves a literal newline for soft line breaks, which github-slugger strips rather than converting to a hyphen.
+				b.WriteByte('\n')
 			}
+		case *ast.AutoLink:
+			b.WriteString(c.Label.Str(source))
 		case *ast.CodeSpan:
 			raw := c.Value.Bytes(source)
 			trim := codeSpanTrim(raw)

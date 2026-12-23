@@ -105,17 +105,40 @@ Add independent webhooks and relays as files in `/etc/trowel/conf.d` rather than
 
 ## Run the container image
 
-Run the multi-architecture (`amd64` and `arm64`) container image from GHCR:
+The multi-architecture (`amd64` and `arm64`) container image runs as an unprivileged `trowel` user, reads `/config/config.yml` and any snippets in `/config/conf.d`, and defines a health check on `/readyz`. Before starting the container, ensure a JetStream stream covers every subject your configuration publishes to, consumes, or dead-letters (for [config.example.yml](examples/config.example.yml), `github.>` and `dlq.>`).
+
+1. Create a host directory with `config.yml` and `conf.d/` (keeping `server.listen: ":8080"` so the published port reaches Trowel inside the container) and prepare an env file containing every `${NAME}` variable referenced by `config.yml`:
 
 ```bash
+mkdir -p "$PWD/trowel/conf.d"
+cp config.example.yml "$PWD/trowel/config.yml"
+chmod 0644 "$PWD/trowel/config.yml"
+cat > "$PWD/trowel.env" <<'EOF'
+NATS_URL=nats://nats.example.internal:4222
+GITHUB_WEBHOOK_SECRET=<github-webhook-secret>
+DEPLOY_HMAC_SECRET=<deploy-hmac-secret>
+EOF
+chmod 0600 "$PWD/trowel.env"
+```
+
+Replace `<github-webhook-secret>`, `<deploy-hmac-secret>`, and `NATS_URL` with values for your environment (or adjust the variables to match your edited `config.yml`).
+
+2. Validate the configuration and start the container, mounting the directory over `/config` so file replacements trigger hot reloads:
+
+```bash
+docker run --rm \
+  -v "$PWD/trowel:/config:ro" \
+  --env-file "$PWD/trowel.env" \
+  ghcr.io/wyrd-company/trowel:latest -config /config/config.yml -validate
+
 docker run -d --name trowel \
   -p 127.0.0.1:8080:8080 \
   -v "$PWD/trowel:/config:ro" \
-  -e NATS_URL=nats://nats.example.internal:4222 \
+  --env-file "$PWD/trowel.env" \
   ghcr.io/wyrd-company/trowel:latest
 ```
 
-The image runs as an unprivileged `trowel` user, reads `/config/config.yml` and any snippets in `/config/conf.d`, and defines a health check on `/readyz`. Mount a directory containing `config.yml` and `conf.d/` over `/config` so file replacements trigger hot reloads. Verify the container reaches `healthy`:
+3. Verify the container reaches `healthy`:
 
 ```bash
 docker inspect --format '{{.State.Health.Status}}' trowel
