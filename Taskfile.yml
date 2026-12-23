@@ -118,36 +118,6 @@ tasks:
     cmds:
       - RELEASE_VERSION="${RELEASE_VERSION:-0.0.0}" {{.GORELEASER}} release --snapshot --clean
 
-  release:compatibility:
-    desc: Build packages and prove the pinned repo.wyrd.foo publisher contract
-    requires:
-      vars:
-        - PUBLISHER_ROOT
-        - PUBLISHER_COMMIT
-        - RELEASE_VERSION
-        - RELEASE_COMMIT
-    deps:
-      - vet
-      - format:check
-      - release:check
-      - scripts:check
-      - test
-    cmds:
-      - RELEASE_VERSION="{{.RELEASE_VERSION}}" {{.GORELEASER}} release --snapshot --clean
-      - >-
-        scripts/create-release-manifest.py
-        --artifacts-dir dist
-        --version "{{.RELEASE_VERSION}}"
-        --commit "{{.RELEASE_COMMIT}}"
-        --output dist/release-manifest.json
-      - >-
-        scripts/validate-publisher-contract.sh
-        "{{.PUBLISHER_ROOT}}"
-        "{{.PUBLISHER_COMMIT}}"
-        dist/release-manifest.json
-        dist
-        dist/publisher-contract
-
   feature:binary:
     desc: Build a linux/amd64 binary the devcontainer Feature tests install
     cmds:
