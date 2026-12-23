@@ -1,5 +1,6 @@
-# The vhs image plus trowel built from this checkout, nats-server, the nats
-# CLI, and the tools the tape types. docs/demo/record.sh builds and runs it.
+# The vhs image plus trowel built from this checkout, the Dev Container Feature
+# launcher (/usr/local/bin/trowel-service), nats-server, the nats CLI, and the
+# tools the tapes type. docs/demo/record.sh builds and runs it.
 FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -22,7 +23,13 @@ RUN . /etc/os-release \
     && apt-get update \
     && apt-get install -y --no-install-recommends curl jq openssl \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /out/trowel /usr/local/bin/trowel
-# The statically linked NATS server runs in Debian without the Alpine libraries.
 COPY --from=nats /usr/local/bin/nats-server /usr/local/bin/nats-server
 COPY --from=nats-box /usr/local/bin/nats /usr/local/bin/nats
+COPY features/src/trowel /tmp/trowel-feature
+COPY --from=build /out/trowel /tmp/trowel-feature/ci-binary/trowel
+# Install /usr/local/bin/trowel and the real /usr/local/bin/trowel-service
+# launcher via the Dev Container Feature installer so captures exercise it.
+RUN mkdir -p /command /etc/s6-overlay/s6-rc.d /etc/s6-overlay/user-bundles.d/user/contents.d \
+    && touch /init /command/s6-rc \
+    && SERVICEUSER=root bash /tmp/trowel-feature/install.sh \
+    && rm -rf /tmp/trowel-feature

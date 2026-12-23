@@ -1,0 +1,20 @@
+# Reloadable conf.d snippet: adds a static-token deploy webhook without editing config.yml.
+webhooks:
+  - path: /hooks/deploy
+    subject: orders.deploy
+    verify:
+      static:
+        header: X-Deploy-Token
+        secret: ${DEPLOY_TOKEN}
+
+subjects:
+  - name: deploy-log
+    subject: orders.deploy
+    consumer:
+      deliver_policy: new
+      max_deliver: 3
+      dlq_subject: dlq.orders
+    destinations:
+      - name: logger
+        command:
+          argv: ["sh", "-c", "echo \"$RELAY_SUBJECT $(cat)\" >> /tmp/trowel-tutorial/deliveries.txt"]

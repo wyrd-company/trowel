@@ -1,0 +1,43 @@
+# OpenBao / Wyrwood socket secrets example: reads secrets over a unix socket without an auth section.
+server:
+  listen: 127.0.0.1:8080
+
+nats:
+  url: ${NATS_URL}
+
+vault:
+  address: ${VAULT_ADDR}
+  kv_mount: kv
+
+webhooks:
+  - path: /hooks/github
+    subject: github.{headers.X-GitHub-Event}
+    message_id_header: X-GitHub-Delivery
+    verify:
+      hmac:
+        header: X-Hub-Signature-256
+        prefix: "sha256="
+        secret_vault:
+          path: trowel/github
+          field: webhook-secret
+
+subjects:
+  - name: github-push
+    subject: github.push
+    consumer:
+      deliver_policy: new
+      max_deliver: 5
+      backoff: [1s, 5s, 30s, 2m]
+      dlq_subject: dlq.github-push
+    destinations:
+      - name: deploy-api
+        http:
+          url: https://${DEPLOY_HOST}/hooks/push
+          show: [DEPLOY_HOST]
+          sign:
+            hmac:
+              header: X-Signature-256
+              prefix: "sha256="
+              secret_vault:
+                path: trowel/deploy
+                field: hmac-secret
