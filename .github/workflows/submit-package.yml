@@ -38,6 +38,7 @@ jobs:
       - name: Verify the handoff belongs to this release
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
@@ -47,6 +48,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
           scripts/verify-release-handoff.py --manifest "$RUNNER_TEMP/handoff/release-manifest.json" \
             --commit "$RELEASE_COMMIT" --expected-version "$RELEASE_TAG"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern release-manifest.json --dir "$RUNNER_TEMP/published" --clobber
+          cmp -s "$RUNNER_TEMP/handoff/release-manifest.json" "$RUNNER_TEMP/published/release-manifest.json"
 
       - name: Submit the package release
         uses: wyrd-company/repo.wyrd.foo/.github/actions/submit-release@8116eaa4bb3730530b4cef5b6f1cb9bab24c81e9
