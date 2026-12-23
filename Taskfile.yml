@@ -88,12 +88,24 @@ tasks:
           intentional status
         fi
 
+  docs:generate:
+    desc: Regenerate docs/user/reference/ and docs/user/examples/config.example.yml from source and metadata
+    cmds:
+      - go run ./internal/docgen
+
+  docs:check:
+    desc: Fail when generated docs drift, examples are invalid, links/fragments break, or listed assets go unused
+    cmds:
+      - go run ./internal/docgen -check
+      - go run ./internal/docscheck
+
   check:
     desc: Run all repository checks
     deps:
       - vet
       - format:check
       - build
+      - docs:check
       - release:check
       - scripts:check
       - feature:metadata:check
@@ -178,7 +190,7 @@ tasks:
       - BASE_IMAGE={{.FEATURE_BASE_IMAGE}} features/test/trowel/runtime.sh
 
   demo:
-    desc: Record docs/user/assets/demo.gif with vhs (needs Docker)
+    desc: Record docs/user/assets/demo.gif and docs/user/assets/reload.gif with vhs (needs Docker)
     cmds:
       - docs/demo/record.sh
 
