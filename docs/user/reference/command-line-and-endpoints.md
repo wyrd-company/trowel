@@ -52,7 +52,7 @@ Health endpoints are served on the same `server.listen` listener as configured w
 | Route | Status codes | Behavior |
 | --- | --- | --- |
 | `GET /healthz` | `200` | Returns `ok` while the HTTP server process is running. |
-| `GET /readyz` | `200`, `503` | Returns `200 ready` once NATS is connected and every durable consumer is running; otherwise `503 not ready`. |
+| `GET /readyz` | `200`, `503` | Startup and shutdown lifecycle flag: returns `200 ready` after initial startup finishes (NATS connected and initial consumers started) and `503 not ready` before startup completes or during shutdown. It does not flip on rejected reloads or later NATS disconnects. |
 | `POST <webhooks[].path>` | `202`, `400`, `401`, `405`, `413`, `422`, `503` | Verifies, optionally transforms, expands the subject template, and returns `202` after JetStream acknowledges the publish. |
 
 ### Webhook HTTP status codes
@@ -103,4 +103,4 @@ Instrumentation scope: `github.com/wyrd-company/trowel`.
 | `trowel.relay.dead_letters` | `{message}` | Dead-letter publishes, by outcome: published or failed. | `published`, `failed` |
 | `trowel.config.reloads` | `{reload}` | Configuration reload attempts, by outcome: applied or failed. | `applied`, `failed` |
 
-Trowel also emits `go.*` runtime metrics and `otelhttp` HTTP server/client request duration metrics. Server HTTP spans omit query strings, and spans follow one trace across `POST <path>` (server), `send <subject template>` (producer), `process <subject>` (consumer), `HTTP <method>` (client), and `send <dlq_subject>` (producer). For setup and central/satellite tracing, see [Monitor telemetry and handle dead letters](../monitor-and-handle-dead-letters.md) and [Delivery guarantees and telemetry](../delivery-and-telemetry.md).
+Trowel also emits `go.*` runtime metrics and `otelhttp` HTTP server/client request duration metrics. Server HTTP spans omit query strings, and spans follow one trace across `POST <path>` (server), `send <subject template>` (producer), `process <subject>` (consumer), `HTTP <method>` (client), and `send <dlq_subject>` (producer). For setup and central/satellite tracing, see [Export telemetry and replay dead letters](../monitor-and-handle-dead-letters.md) and [Delivery guarantees, dead letters, and telemetry](../delivery-and-telemetry.md).

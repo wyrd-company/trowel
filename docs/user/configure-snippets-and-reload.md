@@ -7,12 +7,14 @@ Use `conf.d` snippets to add webhooks and subject relays without editing the mai
 
 ![Adding a conf.d snippet triggers an automatic reload and enables the new webhook route without restarting Trowel](assets/reload.gif)
 
-*The recording starts with Trowel running `tutorial-trowel.yml`: `POST /hooks/deploy` returns `404 Not Found`. Copying `tutorial-snippet.yml` into `conf.d/10-deploy.yml` causes `trowel -validate` to report `snippets: 1`, Trowel logs `"config reloaded"`, and `POST /hooks/deploy` then answers `202 Accepted` and appends the delivery to `deliveries.txt`.*
+*The recording starts with Trowel running `tutorial-trowel.yml` with `DEPLOY_TOKEN` exported and `/tmp/trowel-tutorial` created: `POST /hooks/deploy` returns `404 Not Found`. Copying `tutorial-snippet.yml` into `conf.d/10-deploy.yml` causes `trowel -validate` to report `snippets: 1`, Trowel logs `"config reloaded"`, and `POST /hooks/deploy` then answers `202 Accepted` and appends the delivery to `deliveries.txt`.*
 
 ## Prerequisites
 
 - A running Trowel process configured with a primary YAML file (such as `/etc/trowel/config.yml` or `/config/config.yml`).
-- Any NATS JetStream subjects referenced by the new snippet must already be covered by an existing stream.
+- Any NATS JetStream subjects referenced by the new snippet must already be covered by an existing stream (for the example below, `orders.>` and `dlq.>`).
+- Any `${NAME}` environment variables referenced by the snippet must be set in both your validation shell and the running Trowel service environment. Because `${NAME}` reads the environment Trowel started with, if you introduce a new variable (such as `DEPLOY_TOKEN` in the example below) into `/etc/trowel/trowel.env` or your container environment, restart Trowel after setting it—or use `secret_file` / `secret_vault` instead so no restart is needed.
+- Any output path written by a `command` destination must exist and be writable by Trowel's user (for the example below, run `mkdir -p /tmp/trowel-tutorial` before adding the snippet).
 
 ## 1. Write a snippet in `conf.d`
 
@@ -45,18 +47,19 @@ Do not repeat `server`, `nats`, or `vault` in a snippet if another file already 
 
 ## 2. Validate the combined configuration
 
-Run `-validate` against the primary configuration file to verify the merged primary file and every snippet without connecting to NATS or OpenBao:
+Export any `${NAME}` variables referenced by your primary config and snippets in your shell, then run `-validate` against the primary configuration file to verify the merged files without connecting to NATS or OpenBao:
 
 ```bash
+export DEPLOY_TOKEN=<deploy-token>
 trowel -config /etc/trowel/config.yml -validate
 ```
 
-Confirm the JSON output logs `"msg":"config valid"` with the expected `snippets`, `webhooks`, and `subjects` counts and exits `0`.
+Replace `<deploy-token>` with your shared token value. Confirm the JSON output logs `"msg":"config valid"` with the expected `snippets`, `webhooks`, and `subjects` counts and exits `0`.
 
 ## 3. Apply the change by file watch or `SIGHUP`
 
 - **Automatic reload on file change:** After writing, updating, or deleting a snippet in `conf.d`, Trowel waits 500ms for the watched directories to go quiet and reloads automatically.
-- **Explicit reload (required after rotating `*_file` or `*_vault` secrets, or editing a symlink target outside `conf.d`):** Send `SIGHUP` to the process:
+- **Explicit reload (required after rotating mutable `*_file` or `*_vault` secrets, or editing a symlink target outside `conf.d`):** Send `SIGHUP` to the process:
 
 ```bash
 # On a systemd host

@@ -5,6 +5,10 @@ product: trowel
 
 Export OpenTelemetry traces, metrics, and logs from Trowel, correlate traces across central and satellite instances, and inspect or replay dead-lettered messages. For the complete list of `OTEL_*` variables, metric names, outcomes, and `Relay-*` headers, see [Command line, endpoints, and telemetry reference](reference/command-line-and-endpoints.md). For how traces and retries behave internally, see [Delivery guarantees, dead letters, and telemetry](delivery-and-telemetry.md).
 
+![Inspecting a dead-lettered message in JetStream, fixing the downstream target, and replaying the decoded payload to the original subject](assets/dlq-replay.gif)
+
+*The recording inspects a dead-lettered message on `dlq.orders` with `nats stream get --json`, fixes the downstream worker condition, decodes `.data` with `jq` and `base64 -d` to republish safely onto `orders.created`, and confirms the replayed payload reaches `ok.txt`.*
+
 ## Export OpenTelemetry signals
 
 Trowel exports nothing until you configure an OTLP endpoint or signal exporter. Set the standard `OTEL_*` variables in the process environment before starting Trowel (they are read once at startup and are not reloaded on `SIGHUP`):
@@ -46,12 +50,18 @@ When a delivery exhausts `max_deliver` or a relay JSONata transform fails, Trowe
 nats stream view <stream> --subject 'dlq.>'
 ```
 
-Replace `<stream>` with the JetStream stream covering your `dlq_subject` (for example `EVENTS`). Check `Relay-Error`, `Relay-Attempts`, and `Relay-Origin-Subject` in the message headers.
+Replace `<stream>` with the JetStream stream covering your `dlq_subject` (for example `EVENTS`). Check `Relay-Error`, `Relay-Attempts`, and `Relay-Origin-Subject` in the message headers, and note the dead-letter message's sequence number.
 
-2. Fix the downstream failure or transform expression, then replay the dead-letter payload back onto the subject named in `Relay-Origin-Subject`:
+2. Fix the downstream failure or transform expression, then retrieve and decode the dead-letter payload before publishing it back onto `Relay-Origin-Subject`. Stopping on any non-zero exit guarantees error text is never published to the live subject:
 
 ```bash
-nats pub <origin-subject> "$(nats stream get <stream> <sequence> --raw)"
+tmp_payload="$(mktemp)"
+if msg_json="$(nats stream get <stream> <sequence> --json)" &&
+   b64="$(printf '%s' "$msg_json" | jq -er '.data // ""')" &&
+   printf '%s' "$b64" | base64 -d > "$tmp_payload"; then
+  nats pub <origin-subject> < "$tmp_payload"
+fi
+rm -f "$tmp_payload"
 ```
 
 Replace `<origin-subject>`, `<stream>`, and `<sequence>` with the dead-letter message's `Relay-Origin-Subject`, stream name, and stream sequence number.

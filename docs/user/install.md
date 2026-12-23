@@ -6,6 +6,10 @@ install: true
 
 Install Trowel on Linux (`amd64` or `arm64`) as a system package, container image, or release archive, then validate your configuration and start the service. For every configuration field, see [Configuration reference](reference/configuration-reference.md).
 
+![Validating a Trowel configuration and confirming /healthz and /readyz return 200](assets/validate-ready.png)
+
+*The terminal capture shows `trowel -validate` logging `config valid`, Trowel starting in the background, `GET /healthz` returning `200 OK` (`ok`), and `GET /readyz` returning `200 OK` (`ready`).*
+
 ## Install with APT
 
 ```bash
@@ -52,14 +56,14 @@ sudo trowel -config /etc/trowel/config.yml -validate
 sudo systemctl enable --now trowel
 ```
 
-3. Verify the service is active and ready:
+3. Verify the service is active and initial startup completed:
 
 ```bash
 systemctl status trowel --no-pager
 curl -sf http://127.0.0.1:8080/readyz
 ```
 
-`ready` confirms NATS is connected and every durable consumer is running.
+`ready` confirms Trowel completed initial startup (connected to NATS and started all initial consumers). Note that `/readyz` is a startup/shutdown lifecycle flag and does not flip on rejected reloads or later NATS disconnects; monitor Trowel logs and metrics for ongoing health.
 
 ### Provide secrets and permissions to the systemd unit
 
@@ -76,7 +80,7 @@ Environment=GITHUB_WEBHOOK_SECRET_FILE=%d/github-webhook
 secret_file: ${GITHUB_WEBHOOK_SECRET_FILE}
 ```
 
-When a `command` destination needs a fixed account or write access, override the unit:
+Systemd snapshots `LoadCredential` files when the service starts, so rotate those credentials with `sudo systemctl restart trowel` rather than `reload`. When a `command` destination needs a fixed account or write access, override the unit:
 
 ```ini
 [Service]
@@ -125,12 +129,31 @@ The Compose server keeps the unlimited default for consumers per stream, and str
 
 Each [GitHub release](https://github.com/wyrd-company/trowel/releases) provides `trowel_<version>_linux_<x86_64|aarch64>.tar.gz` and `checksums.txt`, containing the binary, `config.example.yml`, and `packaging/trowel.service`.
 
+1. Verify the checksum, extract the binary and example configuration, and install them:
+
 ```bash
 sha256sum --check --ignore-missing checksums.txt
-tar -xzf trowel_*_linux_x86_64.tar.gz trowel
+tar -xzf trowel_*_linux_x86_64.tar.gz trowel config.example.yml
 sudo install -m 0755 trowel /usr/local/bin/trowel
-trowel -config /etc/trowel/config.yml -validate
+sudo install -d -m 0755 /etc/trowel /etc/trowel/conf.d
+sudo install -m 0644 config.example.yml /etc/trowel/config.yml
 ```
+
+2. Edit `/etc/trowel/config.yml` for your NATS server, webhooks, and relays, validate it, and start Trowel:
+
+```bash
+sudoedit /etc/trowel/config.yml
+trowel -config /etc/trowel/config.yml -validate
+trowel -config /etc/trowel/config.yml
+```
+
+3. From another terminal, confirm Trowel finished startup:
+
+```bash
+curl -sf http://127.0.0.1:8080/readyz
+```
+
+`ready` confirms the process is serving webhooks and consuming from JetStream.
 
 ## Run in a dev container
 

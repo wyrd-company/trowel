@@ -5,6 +5,10 @@ product: trowel
 
 Keep webhook secrets, signing keys, and NATS credentials out of your YAML configuration by loading them from mounted files (`*_file`) or from OpenBao or Vault KV version 2 (`*_vault`). For how Trowel resolves secrets and redacts URLs, see [Secrets, signing, and redaction](secrets-signing-and-redaction.md). For every `vault` field and default, see [Configuration reference](reference/configuration-reference.md#vault).
 
+![Rotating a file-backed webhook secret on disk and sending SIGHUP so the old token returns 401 and the new token returns 202](assets/secrets-rotation.gif)
+
+*The recording accepts a webhook with `token-v1` (`202 Accepted`), writes `token-v2` to the `secret_file` path and sends `SIGHUP`, confirms `"config reloaded"` in Trowel's log, and shows `token-v1` returning `401 Unauthorized` while `token-v2` returns `202 Accepted`.*
+
 ## Prerequisites
 
 - An OpenBao or Vault server (over `https://`, loopback `http://127.0.0.1`, or a local `unix://` socket) when using `*_vault` fields, with a KV version 2 secret holding non-empty string values.
@@ -77,7 +81,7 @@ path "secret/data/trowel/*" {
 }
 ```
 
-2. Reference KV version 2 fields with `*_vault` (`secret_vault`, `public_key_vault`, `private_key_vault`, or `nats.creds_vault`):
+2. Reference KV version 2 fields with `*_vault` (`secret_vault`, `public_key_vault`, `private_key_vault`, or `nats.creds_vault`). Omit `mount` so each reference inherits `vault.kv_mount` (`kv` in the Wyrwood example or `secret` in the OpenBao Agent and AppRole examples); set `mount` only when one secret lives on a different mount:
 
 ```yaml
 verify:
@@ -85,7 +89,6 @@ verify:
     header: X-Hub-Signature-256
     prefix: "sha256="
     secret_vault:
-      mount: kv
       path: trowel/github
       field: webhook-secret
 ```
@@ -96,18 +99,14 @@ verify:
 trowel -config /etc/trowel/config.yml -validate
 ```
 
-4. Start or reload Trowel and verify it starts cleanly (or logs `"config reloaded"` on reload) without `resolve vault secrets` errors:
-
-```bash
-curl -sf http://127.0.0.1:8080/readyz
-```
+4. Start Trowel and confirm startup succeeds without `resolve vault secrets` errors (`curl -sf http://127.0.0.1:8080/readyz` returns `ready`). If you added `*_vault` to an already running process and reloaded it, verify `"msg":"config reloaded"` in the service logs rather than relying on `/readyz`, because `/readyz` stays `200` even after a rejected reload.
 
 ## Rotate secrets without restarting
 
-After updating a `*_file` secret on disk or writing a new KV version in OpenBao or Vault, send `SIGHUP` so Trowel re-reads every secret reference and reconnects to NATS if `nats.creds_file` or `nats.creds_vault` changed:
+After updating a mutable `*_file` secret on disk or writing a new KV version in OpenBao or Vault, send `SIGHUP` so Trowel re-reads every secret reference and reconnects to NATS if `nats.creds_file` or `nats.creds_vault` changed:
 
 ```bash
 sudo systemctl reload trowel
 ```
 
-Verify the reload log entry as described in [Manage configuration snippets and hot reload](configure-snippets-and-reload.md#4-verify-the-reload-succeeded).
+Confirm `"msg":"config reloaded"` in the service logs (see [Manage configuration snippets and hot reload](configure-snippets-and-reload.md#4-verify-the-reload-succeeded)) and verify that a request authenticated with the rotated secret succeeds while the old secret is rejected (`401`). If your secret comes from a process-startup snapshot (such as systemd `LoadCredential` or a launcher environment file), restart the service instead of reloading.

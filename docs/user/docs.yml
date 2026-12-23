@@ -2,10 +2,13 @@
 schemaVersion: 1
 assets:
   - assets/demo.gif
+  - assets/dlq-replay.gif
   - assets/favicon.svg
   - assets/icon-dark.svg
   - assets/icon-light.svg
   - assets/reload.gif
+  - assets/secrets-rotation.gif
+  - assets/validate-ready.png
   - examples/config.example.yml
   - examples/tutorial-snippet.yml
   - examples/tutorial-trowel.yml

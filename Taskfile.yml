@@ -190,7 +190,7 @@ tasks:
       - BASE_IMAGE={{.FEATURE_BASE_IMAGE}} features/test/trowel/runtime.sh
 
   demo:
-    desc: Record docs/user/assets/demo.gif and docs/user/assets/reload.gif with vhs (needs Docker)
+    desc: Record documentation captures in docs/user/assets/ with vhs (needs Docker)
     cmds:
       - docs/demo/record.sh
 

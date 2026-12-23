@@ -5,6 +5,10 @@ product: trowel
 
 Install Trowel inside a Debian or Ubuntu dev container running [s6-overlay](https://github.com/just-containers/s6-overlay) 3 (`/init` as PID 1), supply your own configuration and snippets, and wire secrets from OpenBao Agent or Ansible. For the generated list of Feature options, `installsAfter` dependencies, and installed file paths, see [Dev container Feature reference](reference/devcontainer-feature-reference.md).
 
+![Adding a snippet under conf.d triggers an automatic hot reload and activates the new webhook route without restarting Trowel](assets/reload.gif)
+
+*The recording demonstrates the same hot-reload workflow used by a bind-mounted `/etc/trowel` directory in a dev container: placing a snippet under `conf.d` triggers `"config reloaded"`, enabling `POST /hooks/deploy` (`202 Accepted`) without restarting Trowel.*
+
 ## Prerequisites
 
 - A Debian or Ubuntu dev container image with s6-overlay 3 and `/init` as PID 1 (such as `ghcr.io/wyrd-company/devcontainers/base:noble`) on `amd64` or `arm64`.
@@ -44,7 +48,7 @@ Mount the directory rather than a single file: editors that save by atomic renam
 
 ## 3. Supply secrets with OpenBao Agent or `*_vault`
 
-The s6 launcher (`/usr/local/bin/trowel-service`) loads `NAME=value` pairs from `/run/openbao/secrets/trowel.env` whenever that file exists, preserving variables already set in the container environment. When the OpenBao Agent Feature (`ghcr.io/wyrd-company/devcontainers/openbao-agent`) is installed, Trowel's `s6-rc` service waits for `openbao-secrets` before starting:
+The s6 launcher (`/usr/local/bin/trowel-service`) sources `NAME=value` pairs from `/run/openbao/secrets/trowel.env` before `exec`ing Trowel whenever that file exists, preserving variables already set in the container environment. When the OpenBao Agent Feature (`ghcr.io/wyrd-company/devcontainers/openbao-agent`) is installed, Trowel's `s6-rc` service waits for `openbao-secrets` before starting:
 
 ```hcl
 template {
@@ -58,24 +62,24 @@ template {
 }
 ```
 
-You can also use Trowel's native `*_vault` references directly inside a dev container; see [Configure secrets with files, OpenBao, or Vault](configure-secrets.md).
+Because `/usr/local/bin/trowel-service` sources `/run/openbao/secrets/trowel.env` once before `exec`, rotating a secret inside `trowel.env` requires **restarting** the s6 service (`sudo /command/s6-svc -r /run/service/trowel`). For zero-restart secret rotation on `SIGHUP`, render a dedicated file read via `*_file` or use Trowel's native `*_vault` references directly; see [Configure secrets with files, OpenBao, or Vault](configure-secrets.md).
 
 ## 4. Coordinate startup with the Ansible Feature
 
 When `ghcr.io/wyrd-company/devcontainers/ansible` is installed in the same dev container, the Trowel Feature installs after it and adds an `s6-rc` dependency on `ansible-setup`. Trowel starts only after `ansible-setup` succeeds, allowing Ansible to render `/etc/trowel` and secret files first. If `ansible-setup` fails, Trowel does not start. Without the Ansible Feature, Trowel starts without that dependency.
 
-## 5. Reload and verify the running service
+## 5. Reload or restart and verify the service
 
-Reload Trowel on demand inside the dev container (for example after rotating a secret):
+- **Reload configuration, snippets, mutable `*_file` secrets, or `*_vault` secrets:**
 
 ```bash
 sudo /command/s6-svc -h /run/service/trowel
 ```
 
-Verify the service is ready:
+- **Restart after updating `/run/openbao/secrets/trowel.env` or `server` settings:**
 
 ```bash
-curl -sf http://127.0.0.1:8080/readyz
+sudo /command/s6-svc -r /run/service/trowel
 ```
 
-`ready` confirms NATS is connected and every configured consumer is active.
+Check Trowel's service logs for `"msg":"config reloaded"` (after `-h`) or `"msg":"http listening"` (after `-r`) and send a test request to confirm the updated route or secret took effect. Use `curl -sf http://127.0.0.1:8080/readyz` to verify initial startup completed (`ready`), keeping in mind that `/readyz` does not flip to `503` on a rejected reload.

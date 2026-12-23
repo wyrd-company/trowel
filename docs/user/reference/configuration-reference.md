@@ -147,9 +147,9 @@ Consumer holds JetStream consumer delivery and acknowledgement settings.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `deliver_policy` | `string` | `all` | DeliverPolicy selects where a new durable consumer starts: all, new, or last. |
-| `ack_wait` | `duration` | `30s` | AckWait is how long JetStream waits for an acknowledgement before redelivering a message. |
+| `ack_wait` | `duration` | `30s` | AckWait is how long JetStream waits for an acknowledgement before redelivering a message when `backoff` is unset. When `backoff` is set, JetStream uses the `backoff` schedule in place of `ack_wait`. |
 | `max_deliver` | `integer` | `5` | MaxDeliver is the maximum delivery attempts before dead-lettering or terminating (-1 for unlimited). |
-| `backoff` | `list of duration` | none | Backoff is an optional list of retry delays; must have fewer entries than max_deliver when max_deliver is positive. |
+| `backoff` | `list of duration` | none | Backoff is an optional list of retry delays; must have fewer entries than `max_deliver` when `max_deliver` is positive. On JetStream, setting `backoff` overrides `ack_wait` with the first backoff interval, so a slow handler that exceeds `backoff[0]` can be redelivered before its first attempt completes. |
 | `max_ack_pending` | `integer` | `64` | MaxAckPending caps the number of unacknowledged messages in flight for each consumer. |
 | `dlq_subject` | `string` | none | DLQSubject is the optional subject where permanently failed messages are published with Relay-* headers; requires a positive max_deliver. |
 

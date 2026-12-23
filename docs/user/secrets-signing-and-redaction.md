@@ -11,9 +11,9 @@ Every secret field (`secret`, `public_key`, `private_key`) accepts exactly one o
 
 | Form | When read | Trade-off |
 | --- | --- | --- |
-| Inline (`secret: ${NAME}`) | At load time from the process environment | Simplest for local development, but rotating requires restarting Trowel because `${NAME}` reads startup environment variables. |
-| File (`secret_file`) | At startup and on every `SIGHUP` or config reload (whitespace trimmed) | Works with systemd `LoadCredential`, container mounts, and secret agents without restarting. |
-| Vault (`secret_vault`) | At startup and on every reload from OpenBao or Vault KV v2 | Centralizes rotation and policy; each secret path is read once per load even when multiple fields reference it. |
+| Inline (`secret: ${NAME}`) | At load time from the process environment | Simplest for local development, including launcher-sourced env files such as `/etc/trowel/trowel.env` or `/run/openbao/secrets/trowel.env`, but rotating requires restarting Trowel because `${NAME}` reads startup environment variables. |
+| File (`secret_file`) | At startup and on every `SIGHUP` or config reload (whitespace trimmed) | Works with container mounts and secret-agent files without restarting when the underlying file is updated in place or via atomic rename. Note that service-manager snapshots such as systemd `LoadCredential` capture file contents at service start, so rotating a `LoadCredential` secret still requires restarting the service rather than sending `SIGHUP`. |
+| Vault (`secret_vault`) | At startup and on every reload from OpenBao or Vault KV v2 | Centralizes rotation and policy; each secret path is read once per load even when multiple fields reference it, and `SIGHUP` picks up new KV versions without a restart. |
 
 `nats.creds` supports only `creds_file` and `creds_vault` (holding the full text of a NATS `.creds` file).
 

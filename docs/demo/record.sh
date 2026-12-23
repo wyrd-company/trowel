@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
-# Records docs/user/assets/demo.gif and docs/user/assets/reload.gif with vhs
-# inside a container that also has trowel, nats-server, and the nats CLI.
-# Pass "demo" or "reload" to record a single capture, or no arguments for both.
+# Records Trowel's documentation captures in docs/user/assets/ with vhs inside
+# a container that also has trowel, nats-server, and the nats CLI.
+# Pass one or more targets (demo, reload, secrets-rotation, dlq-replay,
+# validate-ready), or no arguments to record all captures.
 # Needs Docker; gifsicle is optional.
 set -euo pipefail
 
@@ -11,7 +12,7 @@ image=trowel-demo:local
 
 targets=("$@")
 if [ "${#targets[@]}" -eq 0 ]; then
-    targets=(demo reload)
+    targets=(demo reload secrets-rotation dlq-replay validate-ready)
 fi
 
 docker build --file "${repo_root}/docs/demo/Dockerfile" --tag "${image}" "${repo_root}"
@@ -26,16 +27,33 @@ for target in "${targets[@]}"; do
             tape="docs/demo/reload.tape"
             out="docs/user/assets/reload.gif"
             ;;
+        secrets-rotation)
+            tape="docs/demo/secrets-rotation.tape"
+            out="docs/user/assets/secrets-rotation.gif"
+            ;;
+        dlq-replay)
+            tape="docs/demo/dlq-replay.tape"
+            out="docs/user/assets/dlq-replay.gif"
+            ;;
+        validate-ready)
+            tape="docs/demo/validate-ready.tape"
+            out="docs/user/assets/validate-ready.png"
+            ;;
         *)
-            echo "unknown capture target: ${target} (expected demo or reload)" >&2
+            echo "unknown capture target: ${target} (expected demo, reload, secrets-rotation, dlq-replay, or validate-ready)" >&2
             exit 2
             ;;
     esac
     docker run --rm --volume "${repo_root}:/vhs" --workdir /vhs "${image}" "${tape}"
-    if command -v gifsicle >/dev/null 2>&1; then
-        tmp_gif="$(mktemp "${repo_root}/${out}.XXXXXX")"
-        gifsicle -O3 --lossy=40 "${repo_root}/${out}" --output "${tmp_gif}"
-        mv -f "${tmp_gif}" "${repo_root}/${out}"
+    if [[ "${out}" == *.gif ]] && command -v gifsicle >/dev/null 2>&1; then
+        tmp_out="$(mktemp "${repo_root}/${out}.XXXXXX")"
+        gifsicle -O3 --lossy=40 "${repo_root}/${out}" --output "${tmp_out}"
+        mv -f "${tmp_out}" "${repo_root}/${out}"
+        chmod 0644 "${repo_root}/${out}"
+    else
+        tmp_out="$(mktemp "${repo_root}/${out}.XXXXXX")"
+        cp "${repo_root}/${out}" "${tmp_out}"
+        mv -f "${tmp_out}" "${repo_root}/${out}"
         chmod 0644 "${repo_root}/${out}"
     fi
     echo "Wrote ${out}"
