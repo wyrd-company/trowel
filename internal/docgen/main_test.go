@@ -63,9 +63,11 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutated := strings.Replace(string(orig), `envOr("TROWEL_CONFIG", "config.yml")`, `envOr("CUSTOM_TROWEL_CFG", "trowel.yaml")`, 1)
+	mutated = strings.Replace(mutated, `fs.Bool("validate", false,`, `fs.Bool("check", false,`, 1)
 	mutated = strings.Replace(mutated, `os.Getenv("TROWEL_LOG_LEVEL")`, `os.Getenv("TROWEL_LOG_VERBOSITY")`, 1)
+	mutated = strings.Replace(mutated, `return slog.LevelInfo`, `return slog.LevelWarn`, 1)
 	if mutated == string(orig) {
-		t.Fatal("expected envOr and TROWEL_LOG_LEVEL in app.go")
+		t.Fatal("expected envOr, validate flag, and logLevel in app.go")
 	}
 	p := filepath.Join(t.TempDir(), "app.go")
 	if err := os.WriteFile(p, []byte(mutated), 0o644); err != nil {
@@ -75,8 +77,8 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseAppSource: %v", err)
 	}
-	if meta.logLevelEnv != "TROWEL_LOG_VERBOSITY" {
-		t.Fatalf("expected mutated log level env TROWEL_LOG_VERBOSITY, got %q", meta.logLevelEnv)
+	if meta.logLevelEnv != "TROWEL_LOG_VERBOSITY" || meta.logLevelDefault != "warn" || meta.validateFlag != "check" {
+		t.Fatalf("unexpected mutated appMeta: env=%q def=%q validate=%q", meta.logLevelEnv, meta.logLevelDefault, meta.validateFlag)
 	}
 	cfgBytes, err := generateConfigReference(root, meta)
 	if err != nil {
@@ -86,8 +88,18 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generateCLIAndEndpointsReference: %v", err)
 	}
-	if !strings.Contains(string(cliBytes), "`TROWEL_LOG_VERBOSITY`") || strings.Contains(string(cliBytes), "`TROWEL_LOG_LEVEL`") {
-		t.Fatalf("command-line-and-endpoints did not propagate mutated log level env")
+	cliBody := string(cliBytes)
+	for _, want := range []string{
+		"trowel [-config PATH] [-check]",
+		"Clean shutdown or valid configuration (`-check`).",
+		"| `TROWEL_LOG_VERBOSITY` | `debug`, `warn`, `error` | `warn` |",
+	} {
+		if !strings.Contains(cliBody, want) {
+			t.Fatalf("command-line-and-endpoints missing %q", want)
+		}
+	}
+	if strings.Contains(cliBody, "`-validate`") || strings.Contains(cliBody, "`TROWEL_LOG_LEVEL`") {
+		t.Fatalf("command-line-and-endpoints retained hardcoded -validate or TROWEL_LOG_LEVEL")
 	}
 	for _, doc := range []struct {
 		name string
@@ -113,8 +125,10 @@ func TestReadyzStatusPropagatesToBehaviorColumn(t *testing.T) {
 	tmpRoot := t.TempDir()
 	for _, rel := range []string{
 		filepath.Join("internal", "app", "app.go"),
+		filepath.Join("internal", "config", "types.go"),
 		filepath.Join("internal", "server", "server.go"),
 		filepath.Join("internal", "webhook", "handler.go"),
+		filepath.Join("internal", "relay", "destination.go"),
 		filepath.Join("internal", "relay", "metrics.go"),
 		filepath.Join("internal", "relay", "relay.go"),
 	} {
@@ -124,6 +138,10 @@ func TestReadyzStatusPropagatesToBehaviorColumn(t *testing.T) {
 		}
 		if rel == filepath.Join("internal", "server", "server.go") {
 			src = bytes.Replace(src, []byte("http.StatusServiceUnavailable"), []byte("http.StatusInternalServerError"), 1)
+		}
+		if rel == filepath.Join("internal", "webhook", "handler.go") {
+			src = bytes.ReplaceAll(src, []byte("http.MethodPost"), []byte("http.MethodPut"))
+			src = bytes.Replace(src, []byte("http.Error(w, \"subject expansion failed\", http.StatusUnprocessableEntity)"), []byte("http.Error(w, \"subject expansion failed\", http.StatusBadRequest)"), 1)
 		}
 		dst := filepath.Join(tmpRoot, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -141,12 +159,25 @@ func TestReadyzStatusPropagatesToBehaviorColumn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generateCLIAndEndpointsReference: %v", err)
 	}
+	cfgBytes, err := generateConfigReference(tmpRoot, meta)
+	if err != nil {
+		t.Fatalf("generateConfigReference: %v", err)
+	}
 	body := string(cliBytes)
 	if !strings.Contains(body, "| `GET /readyz` | `200`, `500` |") || !strings.Contains(body, "`500 not ready`") {
 		t.Fatalf("expected GET /readyz row to reflect 500 in both columns, got:\n%s", body)
 	}
 	if strings.Contains(body, "`503 not ready`") {
 		t.Fatalf("GET /readyz behavior column retained hardcoded 503")
+	}
+	if !strings.Contains(body, "| `PUT <webhooks[].path>` |") || !strings.Contains(body, "Request method was not `PUT` (response sets `Allow: PUT`).") {
+		t.Fatalf("expected webhook method PUT in route and Allow text")
+	}
+	if !strings.Contains(body, "| `X-Relay-Subject` |") {
+		t.Fatalf("expected X-Relay-Subject in outbound HTTP contract")
+	}
+	if !strings.Contains(string(cfgBytes), "fails the request with HTTP `400`") {
+		t.Fatalf("expected mutated subject expansion status 400 in configuration reference")
 	}
 }
 
@@ -167,9 +198,12 @@ func TestParseWebhookSourceReflectsStatusChanges(t *testing.T) {
 	if err := os.WriteFile(p, []byte(mutated), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, responses, _, err := parseWebhookSource(p)
+	method, _, responses, _, err := parseWebhookSource(p)
 	if err != nil {
 		t.Fatalf("parseWebhookSource: %v", err)
+	}
+	if method != "POST" {
+		t.Fatalf("expected POST, got %q", method)
 	}
 	for _, r := range responses {
 		if r.outcome == "published" {

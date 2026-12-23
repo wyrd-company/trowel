@@ -26,13 +26,15 @@ type metricDef struct {
 }
 
 type appMeta struct {
-	flags         []cliFlag
-	logLevels     []string
-	logLevelEnv   string
-	metrics       []metricDef
-	configFlag    string
-	configEnv     string
-	configDefault string
+	flags           []cliFlag
+	logLevels       []string
+	logLevelEnv     string
+	logLevelDefault string
+	metrics         []metricDef
+	configFlag      string
+	configEnv       string
+	configDefault   string
+	validateFlag    string
 }
 
 type routeDef struct {
@@ -67,18 +69,38 @@ var httpStatusConstants = map[string]int{
 	"StatusGatewayTimeout":        http.StatusGatewayTimeout,
 }
 
+var httpMethodConstants = map[string]string{
+	"MethodGet":     http.MethodGet,
+	"MethodHead":    http.MethodHead,
+	"MethodPost":    http.MethodPost,
+	"MethodPut":     http.MethodPut,
+	"MethodPatch":   http.MethodPatch,
+	"MethodDelete":  http.MethodDelete,
+	"MethodConnect": http.MethodConnect,
+	"MethodOptions": http.MethodOptions,
+	"MethodTrace":   http.MethodTrace,
+}
+
+var slogLevelConstants = map[string]string{
+	"LevelDebug": "debug",
+	"LevelInfo":  "info",
+	"LevelWarn":  "warn",
+	"LevelError": "error",
+}
+
 func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) {
 	serverPath := filepath.Join(root, "internal", "server", "server.go")
 	webhookPath := filepath.Join(root, "internal", "webhook", "handler.go")
 	metricsPath := filepath.Join(root, "internal", "relay", "metrics.go")
 	relayPath := filepath.Join(root, "internal", "relay", "relay.go")
+	destPath := filepath.Join(root, "internal", "relay", "destination.go")
 
 	flags, logLevels, appMetrics := app.flags, app.logLevels, app.metrics
 	healthRoutes, err := parseHealthRoutes(serverPath)
 	if err != nil {
 		return nil, err
 	}
-	webhookOutcomes, webhookResponses, webhookMetrics, err := parseWebhookSource(webhookPath)
+	webhookMethod, webhookOutcomes, webhookResponses, webhookMetrics, err := parseWebhookSource(webhookPath)
 	if err != nil {
 		return nil, err
 	}
@@ -90,12 +112,16 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
+	outboundSubjectHeader, err := parseHTTPSubjectHeader(destPath)
+	if err != nil {
+		return nil, err
+	}
 
-	b := newPage("Command line, endpoints, and telemetry reference", "internal/app/app.go, internal/server/server.go, internal/webhook/handler.go, internal/relay/metrics.go, and internal/relay/relay.go")
-	b.WriteString("This reference describes Trowel's command-line flags, environment variables, signals, exit codes, HTTP endpoints, webhook responses, dead-letter headers, and OpenTelemetry metrics.\n\n")
+	b := newPage("Command line, endpoints, and telemetry reference", "internal/app/app.go, internal/server/server.go, internal/webhook/handler.go, internal/relay/destination.go, internal/relay/metrics.go, and internal/relay/relay.go")
+	b.WriteString("This reference describes Trowel's command-line flags, environment variables, signals, exit codes, HTTP endpoints, webhook responses, outbound destination contracts, dead-letter headers, and OpenTelemetry metrics.\n\n")
 
 	b.WriteString("## Synopsis\n\n")
-	b.WriteString("```text\ntrowel [-config PATH] [-validate]\n```\n\n")
+	fmt.Fprintf(b, "```text\n%s\n```\n\n", formatSynopsis(flags))
 
 	b.WriteString("## Flags\n\n")
 	b.WriteString("| Flag | Type | Default | Description |\n")
@@ -109,7 +135,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	b.WriteString("| Variable | Accepted values | Default | Purpose |\n")
 	b.WriteString("| --- | --- | --- | --- |\n")
 	fmt.Fprintf(b, "| `%s` | file path | `%s` | Path to the YAML configuration file when `-%s` is omitted. |\n", app.configEnv, app.configDefault, app.configFlag)
-	fmt.Fprintf(b, "| `%s` | %s | `info` | JSON log level written to stderr and exported when OpenTelemetry logs are enabled. |\n", app.logLevelEnv, formatCodeList(logLevels))
+	fmt.Fprintf(b, "| `%s` | %s | `%s` | JSON log level written to stderr and exported when OpenTelemetry logs are enabled. |\n", app.logLevelEnv, formatCodeList(logLevels), app.logLevelDefault)
 	b.WriteString("| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://...` or `https://...` | unset | Enables OTLP export for traces, metrics, and logs. The URL scheme selects TLS (`https://`) or plaintext (`http://`). |\n")
 	b.WriteString("| `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` | `http://...` or `https://...` | unset | Enables OTLP export for one signal (`TRACES`, `METRICS`, or `LOGS`). |\n")
 	b.WriteString("| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, `grpc` | `http/protobuf` | OTLP transport protocol. |\n")
@@ -123,7 +149,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	b.WriteString("## Exit codes and signals\n\n")
 	b.WriteString("| Code / signal | Meaning |\n")
 	b.WriteString("| --- | --- |\n")
-	b.WriteString("| Exit `0` | Clean shutdown or valid configuration (`-validate`). |\n")
+	fmt.Fprintf(b, "| Exit `0` | Clean shutdown or valid configuration (`-%s`). |\n", app.validateFlag)
 	b.WriteString("| Exit `1` | Telemetry setup, OpenBao or Vault resolution, startup, or runtime failure. |\n")
 	b.WriteString("| Exit `2` | Invalid command-line flags or configuration load/validation error. |\n")
 	b.WriteString("| `SIGHUP` | Reloads the configuration file, `conf.d` snippets, and `*_file`/`*_vault` secrets even when file contents did not change. |\n")
@@ -142,7 +168,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 			if r.readyStatus == 0 || r.notReadyStatus == 0 {
 				return nil, fmt.Errorf("route GET /readyz in %s must expose both ready and not-ready HTTP status codes", serverPath)
 			}
-			fmt.Fprintf(b, "| `GET /readyz` | %s | Startup and shutdown lifecycle flag: returns `%d ready` after initial startup finishes (NATS connected and initial consumers started) and `%d not ready` before startup completes or during shutdown. It does not flip on rejected reloads or later NATS disconnects. |\n", codes, r.readyStatus, r.notReadyStatus)
+			fmt.Fprintf(b, "| `GET /readyz` | %s | Startup and shutdown lifecycle flag: `App.Run` marks the server ready before starting the HTTP listener, so callers receive `%d ready` once the listener is serving and `%d not ready` while it shuts down. It does not flip on rejected reloads or later NATS disconnects. |\n", codes, r.readyStatus, r.notReadyStatus)
 		default:
 			fmt.Fprintf(b, "| `%s` | %s | Built-in server route. |\n", r.pattern, codes)
 		}
@@ -161,7 +187,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 		}
 	}
 	sort.Ints(webhookStatusList)
-	fmt.Fprintf(b, "| `POST <webhooks[].path>` | %s | Verifies, optionally transforms, expands the subject template, and returns `%d` after JetStream acknowledges the publish. |\n\n", formatIntCodeList(webhookStatusList), successStatus)
+	fmt.Fprintf(b, "| `%s <webhooks[].path>` | %s | Verifies, optionally transforms, expands the subject template, and returns `%d` after JetStream acknowledges the publish. |\n\n", webhookMethod, formatIntCodeList(webhookStatusList), successStatus)
 
 	b.WriteString("### Webhook HTTP status codes\n\n")
 	b.WriteString("| Status | Metric outcome (`trowel.outcome`) | Cause |\n")
@@ -170,7 +196,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 		"published":          "Message published and acknowledged by JetStream.",
 		"bad_request":        "Request body could not be read.",
 		"unauthorized":       "Inbound signature or static token verification failed.",
-		"method_not_allowed": "Request method was not `POST` (response sets `Allow: POST`).",
+		"method_not_allowed": fmt.Sprintf("Request method was not `%s` (response sets `Allow: %s`).", webhookMethod, webhookMethod),
 		"too_large":          "Request body exceeded `max_body_bytes`.",
 		"transform_failed":   "Inbound JSONata header or payload transform failed.",
 		"subject_failed":     "Subject template referenced a missing header or payload field.",
@@ -192,6 +218,16 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 		fmt.Fprintf(b, "| `%d %s` | `%s` | %s |\n", code, http.StatusText(code), outcome, cause)
 	}
 	b.WriteString("\n")
+
+	b.WriteString("## Outbound HTTP destination contract\n\n")
+	b.WriteString("HTTP destinations send the message payload as the request body (following redirects via Go's default `http.Client` policy and checking the final status for `2xx`) with headers applied in this order:\n\n")
+	b.WriteString("| Header | Value |\n")
+	b.WriteString("| --- | --- |\n")
+	b.WriteString("| Relayed message headers | Copied from the message after transport and configured static-verification header filtering (or replaced by `transform.headers`). |\n")
+	b.WriteString("| Static `http.headers` | Configured static key/value pairs, overriding relayed headers of the same name. |\n")
+	fmt.Fprintf(b, "| `%s` | Full NATS subject of the delivered message (overrides any relayed or static `%s`). |\n", outboundSubjectHeader, outboundSubjectHeader)
+	b.WriteString("| Outbound signing headers | Set by `http.sign` (`hmac`, `ed25519`, or `static`) over the final payload. |\n")
+	b.WriteString("| `traceparent`, `tracestate`, `baggage` | W3C trace context injected by OpenTelemetry HTTP transport instrumentation. |\n\n")
 
 	b.WriteString("## Command destination environment contract\n\n")
 	b.WriteString("| Variable | Value |\n")
@@ -345,6 +381,9 @@ func parseAppSource(filename string) (appMeta, error) {
 						def = "`" + bIdent.Name + "`"
 					}
 					meta.flags = append(meta.flags, cliFlag{name: name, kind: "bool", def: def, desc: desc})
+					if meta.validateFlag == "" {
+						meta.validateFlag = name
+					}
 				default:
 					parseErr = fmt.Errorf("%s: unsupported flag registration fs.%s; extend internal/docgen/cli.go to document it", filename, sel.Sel.Name)
 					return false
@@ -357,6 +396,20 @@ func parseAppSource(filename string) (appMeta, error) {
 			}
 		case *ast.FuncDecl:
 			if x.Name.Name == "logLevel" {
+				if nStmts := len(x.Body.List); nStmts > 0 {
+					if ret, ok := x.Body.List[nStmts-1].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+						if sel, ok := ret.Results[0].(*ast.SelectorExpr); ok {
+							if id, ok := sel.X.(*ast.Ident); ok && id.Name == "slog" {
+								if lv, ok := slogLevelConstants[sel.Sel.Name]; ok {
+									meta.logLevelDefault = lv
+								} else {
+									parseErr = fmt.Errorf("%s: unknown slog level constant slog.%s", filename, sel.Sel.Name)
+									return false
+								}
+							}
+						}
+					}
+				}
 				ast.Inspect(x.Body, func(n ast.Node) bool {
 					switch y := n.(type) {
 					case *ast.CallExpr:
@@ -390,17 +443,50 @@ func parseAppSource(filename string) (appMeta, error) {
 	if meta.configFlag == "" || meta.configEnv == "" || meta.configDefault == "" {
 		return appMeta{}, fmt.Errorf("config flag metadata not found in %s", filename)
 	}
+	if meta.validateFlag == "" {
+		return appMeta{}, fmt.Errorf("validation bool flag not found in %s", filename)
+	}
 	if meta.logLevelEnv == "" {
 		return appMeta{}, fmt.Errorf("log level environment variable not found in logLevel() in %s", filename)
 	}
-	orderedLevels := []string{"debug", "info"}
+	if meta.logLevelDefault == "" {
+		return appMeta{}, fmt.Errorf("default log level return not found in logLevel() in %s", filename)
+	}
+	levelSet := map[string]bool{meta.logLevelDefault: true}
 	for _, lv := range levels {
-		if lv != "debug" && lv != "info" {
+		levelSet[lv] = true
+	}
+	var orderedLevels []string
+	for _, lv := range []string{"debug", "info", "warn", "error"} {
+		if levelSet[lv] {
 			orderedLevels = append(orderedLevels, lv)
+			delete(levelSet, lv)
+		}
+	}
+	for _, lv := range levels {
+		if levelSet[lv] {
+			orderedLevels = append(orderedLevels, lv)
+			delete(levelSet, lv)
 		}
 	}
 	meta.logLevels = orderedLevels
 	return meta, nil
+}
+
+func formatSynopsis(flags []cliFlag) string {
+	parts := []string{"trowel"}
+	for _, f := range flags {
+		if f.kind == "bool" {
+			parts = append(parts, fmt.Sprintf("[-%s]", f.name))
+		} else {
+			placeholder := "VALUE"
+			if f.name == "config" {
+				placeholder = "PATH"
+			}
+			parts = append(parts, fmt.Sprintf("[-%s %s]", f.name, placeholder))
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func parseHealthRoutes(filename string) ([]routeDef, error) {
@@ -535,11 +621,11 @@ func resolveHTTPStatusExpr(expr ast.Expr, filename string) (int, error) {
 	return 0, fmt.Errorf("%s: unsupported HTTP status expression %T", filename, expr)
 }
 
-func parseWebhookSource(filename string) ([]string, []webhookResponse, []metricDef, error) {
+func parseWebhookSource(filename string) (string, []string, []webhookResponse, []metricDef, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, nil, 0)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("parse %s: %w", filename, err)
+		return "", nil, nil, nil, fmt.Errorf("parse %s: %w", filename, err)
 	}
 	outcomesByIdent := map[string]string{}
 	var outcomes []string
@@ -572,7 +658,15 @@ func parseWebhookSource(filename string) ([]string, []webhookResponse, []metricD
 	})
 
 	if serveDecl == nil {
-		return nil, nil, nil, fmt.Errorf("serve method not found in %s", filename)
+		return "", nil, nil, nil, fmt.Errorf("serve method not found in %s", filename)
+	}
+
+	guardMethod, allowMethod, err := extractWebhookMethod(serveDecl, filename)
+	if err != nil {
+		return "", nil, nil, nil, err
+	}
+	if guardMethod != allowMethod {
+		return "", nil, nil, nil, fmt.Errorf("%s: webhook method guard (%s) disagrees with Allow header (%s)", filename, guardMethod, allowMethod)
 	}
 
 	var responses []webhookResponse
@@ -626,9 +720,95 @@ func parseWebhookSource(filename string) ([]string, []webhookResponse, []metricD
 		return nil
 	}
 	if err := walkBlock(serveDecl.Body.List); err != nil {
-		return nil, nil, nil, err
+		return "", nil, nil, nil, err
 	}
-	return outcomes, responses, metrics, nil
+	return guardMethod, outcomes, responses, metrics, nil
+}
+
+func resolveHTTPMethodExpr(expr ast.Expr, filename string) (string, error) {
+	if s, ok := stringLit(expr); ok && s != "" {
+		return s, nil
+	}
+	if sel, ok := expr.(*ast.SelectorExpr); ok {
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == "http" {
+			if m, ok := httpMethodConstants[sel.Sel.Name]; ok {
+				return m, nil
+			}
+			return "", fmt.Errorf("%s: unknown http method constant http.%s; add it to internal/docgen/cli.go", filename, sel.Sel.Name)
+		}
+	}
+	return "", fmt.Errorf("%s: unsupported HTTP method expression %T", filename, expr)
+}
+
+func extractWebhookMethod(serveDecl *ast.FuncDecl, filename string) (string, string, error) {
+	var guardMethod, allowMethod string
+	var parseErr error
+	ast.Inspect(serveDecl.Body, func(n ast.Node) bool {
+		if parseErr != nil {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if x.Op == token.NEQ {
+				if sel, ok := x.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Method" {
+					m, err := resolveHTTPMethodExpr(x.Y, filename)
+					if err != nil {
+						parseErr = err
+						return false
+					}
+					guardMethod = m
+				}
+			}
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Set" && len(x.Args) == 2 {
+				if hdr, ok := stringLit(x.Args[0]); ok && strings.EqualFold(hdr, "Allow") {
+					m, err := resolveHTTPMethodExpr(x.Args[1], filename)
+					if err != nil {
+						parseErr = err
+						return false
+					}
+					allowMethod = m
+				}
+			}
+		}
+		return true
+	})
+	if parseErr != nil {
+		return "", "", parseErr
+	}
+	if guardMethod == "" || allowMethod == "" {
+		return "", "", fmt.Errorf("%s: serve() must check r.Method and set the Allow header", filename)
+	}
+	return guardMethod, allowMethod, nil
+}
+
+func parseHTTPSubjectHeader(filename string) (string, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filename, nil, 0)
+	if err != nil {
+		return "", fmt.Errorf("parse %s: %w", filename, err)
+	}
+	var found string
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 2 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Set" {
+			return true
+		}
+		if hdr, ok := stringLit(call.Args[0]); ok {
+			if argSel, ok := call.Args[1].(*ast.SelectorExpr); ok && argSel.Sel.Name == "Subject" {
+				found = hdr
+			}
+		}
+		return true
+	})
+	if found == "" {
+		return "", fmt.Errorf("outbound subject header not found in %s", filename)
+	}
+	return found, nil
 }
 
 func parseRelayMetricsSource(filename string) ([]string, []metricDef, error) {

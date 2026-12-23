@@ -96,11 +96,12 @@ type VaultRef struct {
 }
 
 // Transform holds optional JSONata expressions. Each expression receives an
-// object with `headers`, `payload`, and `subject` fields.
+// object with `headers`, `payload`, and `subject` fields. When both are set,
+// `payload` runs before `headers`.
 type Transform struct {
-	// Headers is a JSONata expression returning an object that replaces the message header map.
+	// Headers is a JSONata expression returning an object that replaces the entire message header map. Runs after payload, so include Content-Type if needed when both are set.
 	Headers string `yaml:"headers"`
-	// Payload is a JSONata expression whose JSON-encoded result replaces the message payload and sets Content-Type: application/json.
+	// Payload is a JSONata expression whose JSON-encoded result replaces the message payload and sets Content-Type: application/json (before headers replaces the map, if transform.headers is also set).
 	Payload string `yaml:"payload"`
 }
 

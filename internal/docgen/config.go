@@ -103,8 +103,22 @@ func generateConfigReference(root string, app appMeta) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	webhookPath := filepath.Join(root, "internal", "webhook", "handler.go")
+	_, _, webhookResponses, _, err := parseWebhookSource(webhookPath)
+	if err != nil {
+		return nil, err
+	}
+	subjectFailedStatus := 0
+	for _, wr := range webhookResponses {
+		if wr.outcome == "subject_failed" {
+			subjectFailedStatus = wr.status
+		}
+	}
+	if subjectFailedStatus == 0 {
+		return nil, fmt.Errorf("subject_failed HTTP status not found in %s", webhookPath)
+	}
 
-	b := newPage("Configuration reference", "internal/config/types.go, internal/config/defaults.go, and internal/app/app.go")
+	b := newPage("Configuration reference", "internal/config/types.go, internal/config/defaults.go, internal/app/app.go, and internal/webhook/handler.go")
 	b.WriteString("This page describes every configuration source, precedence rule, YAML field, default, and validation constraint enforced by Trowel.\n\n")
 
 	b.WriteString("## Configuration sources and precedence\n\n")
@@ -153,7 +167,7 @@ func generateConfigReference(root string, app appMeta) ([]byte, error) {
 	b.WriteString("Each `transform.headers` and `transform.payload` expression receives a JSON object with `headers` (map of header name to string), `payload` (decoded JSON value or raw string), and `subject` (empty string for inbound webhooks, NATS subject for outbound relays). HTTP header keys are canonicalized by Go's `net/http` (for example `X-GitHub-Event` becomes `X-Github-Event`), and JSONata object lookups are case-sensitive. Quote header names containing `-` with backticks, such as `` headers.`X-Github-Event` ``.\n\n")
 
 	b.WriteString("## Subject template expansion\n\n")
-	b.WriteString("Webhook `subject` templates expand `{headers.Name}` (case-insensitive header lookup) and `{payload.a.b[0]}` after transforms run. Expanded characters `.`, `*`, `>`, and whitespace are replaced with `_`. A placeholder that resolves to nothing fails the request with HTTP `422`.\n")
+	fmt.Fprintf(b, "Webhook `subject` templates expand `{headers.Name}` (case-insensitive header lookup) and `{payload.a.b[0]}` after transforms run. Expanded characters `.`, `*`, `>`, and whitespace are replaced with `_`. A placeholder that resolves to nothing fails the request with HTTP `%d` (see [Webhook HTTP status codes](command-line-and-endpoints.md#webhook-http-status-codes)).\n", subjectFailedStatus)
 
 	return b.Bytes(), nil
 }

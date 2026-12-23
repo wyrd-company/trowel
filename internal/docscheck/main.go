@@ -109,9 +109,10 @@ var (
 	// Matches GitHub blob/tree/raw and raw.githubusercontent.com URLs pointing into
 	// internal design/builder docs across repositories (any wyrd-company repo /docs/
 	// outside /docs/user/, or any GitHub repo /docs/technical-designs/ or /docs/design/).
-	designDocsURL = regexp.MustCompile(`^https?://(?:(?:github\.com/wyrd-company/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/[^/]+/.+?)/docs/|(?:github\.com/[^/]+/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/[^/]+/[^/]+/.+?)/docs/(?:technical-designs|design|architecture|decisions|adr)/)`)
-	sameSiteURL   = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
-	envRefRe      = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+	designDocsURL       = regexp.MustCompile(`^https?://(?:(?:github\.com/wyrd-company/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/[^/]+/.+?)/docs/|(?:github\.com/[^/]+/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/[^/]+/[^/]+/.+?)/docs/(?:technical-designs|design|architecture|decisions|adr)/)`)
+	sameRepoUserDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/user(?:/|$|#)`)
+	sameSiteURL         = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
+	envRefRe            = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
 
 var imageExts = map[string]bool{
@@ -351,6 +352,9 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		if u.Scheme == "" && u.Host == "" {
 			return "uses a local src in raw HTML, which wyrd.foo does not rewrite or verify; use a Markdown image instead"
 		}
+		if sameRepoUserDocsURL.MatchString(dest) {
+			return "uses a full GitHub URL for a same-product user docs page; use a file-relative link instead"
+		}
 		if designDocsURL.MatchString(dest) && !strings.Contains(dest, "/docs/user/") {
 			return "points into the design documents, which are not published"
 		}
@@ -360,6 +364,9 @@ func resolveLink(pg *page, l link, pages map[string]*page, changelogAnchors map[
 		return ""
 	}
 	if u.Scheme != "" || u.Host != "" {
+		if sameRepoUserDocsURL.MatchString(dest) {
+			return "uses a full GitHub URL for a same-product user docs page; use a file-relative link instead"
+		}
 		if designDocsURL.MatchString(dest) && !strings.Contains(dest, "/docs/user/") {
 			return "points into the design documents, which are not published"
 		}

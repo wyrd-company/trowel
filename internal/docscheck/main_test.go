@@ -215,7 +215,7 @@ product: trowel
 
 ## Architecture
 
-Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd-company/trowel/blob/main/docs/design/spec.yml), bad [other repo design doc](https://github.com/wyrd-company/wyrd.foo/blob/main/docs/technical-designs/publishing.yml), bad [fragment](tutorial.md#nonexistent), good [public docs](https://docs.nats.io/nats-concepts/jetstream).
+Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd-company/trowel/blob/main/docs/design/spec.yml), bad [other repo design doc](https://github.com/wyrd-company/wyrd.foo/blob/main/docs/technical-designs/publishing.yml), bad [same-repo github user doc](https://github.com/wyrd-company/trowel/blob/main/docs/user/install.md#missing), bad [fragment](tutorial.md#nonexistent), good [public docs](https://docs.nats.io/nats-concepts/jetstream), good [external product github user doc](https://github.com/wyrd-company/other/blob/main/docs/user/overview.md).
 `
 	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -228,10 +228,11 @@ Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd
 	assertContains(t, problems, "root-relative same-product link")
 	assertContains(t, problems, "trowel/blob/main/docs/design/spec.yml points into the design documents")
 	assertContains(t, problems, "wyrd.foo/blob/main/docs/technical-designs/publishing.yml points into the design documents")
+	assertContains(t, problems, "trowel/blob/main/docs/user/install.md#missing uses a full GitHub URL for a same-product user docs page")
 	assertContains(t, problems, "names a heading tutorial.md does not have")
 	for _, p := range problems {
-		if strings.Contains(p, "docs.nats.io") {
-			t.Fatalf("public upstream docs URL should not fail, got: %s", p)
+		if strings.Contains(p, "docs.nats.io") || strings.Contains(p, "wyrd-company/other") {
+			t.Fatalf("public upstream/external docs URL should not fail, got: %s", p)
 		}
 	}
 }
