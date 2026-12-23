@@ -21,13 +21,15 @@ Hide
 Type `rm -rf /tmp/trowel-install-wf && mkdir -p /tmp/trowel-install-wf/etc/conf.d && cd /vhs` Enter
 Type `nats-server --jetstream --store_dir /tmp/trowel-install-wf/js >/tmp/trowel-install-wf/nats.log 2>&1 &` Enter
 Sleep 1s
-Type `nats stream add ORDERS --subjects 'orders.>,dlq.>' --defaults >/dev/null` Enter
-Type `export ORDERS_SECRET=sample-orders-secret PS1='$ '` Enter
+Type `nats stream add EVENTS --subjects 'github.>,dlq.>' --defaults >/dev/null` Enter
+Type `export PS1='$ '` Enter
 Type "clear" Enter
 Show
 
 Sleep 500ms
-Type `install -m 0644 docs/user/examples/tutorial-trowel.yml /tmp/trowel-install-wf/etc/config.yml` Enter
+Type `install -m 0644 config.example.yml /tmp/trowel-install-wf/etc/config.yml` Enter
+Sleep 1s
+Type `export NATS_URL=nats://127.0.0.1:4222 GITHUB_WEBHOOK_SECRET=sample-gh DEPLOY_HMAC_SECRET=sample-deploy` Enter
 Sleep 1s
 Type `trowel -config /tmp/trowel-install-wf/etc/config.yml -validate 2>&1 | jq -c '{msg, snippets, webhooks, subjects}'` Enter
 Sleep 2s

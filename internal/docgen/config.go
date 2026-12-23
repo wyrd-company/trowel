@@ -80,7 +80,7 @@ func configFieldDefaults() map[string]string {
 		"Vault.timeout":              fmt.Sprintf("`%s`", config.DefaultVaultTimeout),
 		"AppRole.mount":              fmt.Sprintf("`%s`", config.DefaultAppRoleMount),
 		"VaultRef.mount":             "`vault.kv_mount`",
-		"Webhook.max_body_bytes":     fmt.Sprintf("`%d` (10 MiB)", config.DefaultMaxBodyBytes),
+		"Webhook.max_body_bytes":     formatByteSize(config.DefaultMaxBodyBytes),
 		"Consumer.deliver_policy":    fmt.Sprintf("`%s`", config.DefaultDeliverPolicy),
 		"Consumer.ack_wait":          fmt.Sprintf("`%s`", config.DefaultAckWait),
 		"Consumer.max_deliver":       fmt.Sprintf("`%d`", config.DefaultMaxDeliver),
@@ -248,4 +248,12 @@ func formatYAMLType(expr ast.Expr) string {
 
 func cleanComment(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+func formatByteSize(n int64) string {
+	const mib = 1 << 20
+	if n > 0 && n%mib == 0 {
+		return fmt.Sprintf("`%d` (%d MiB)", n, n/mib)
+	}
+	return fmt.Sprintf("`%d`", n)
 }

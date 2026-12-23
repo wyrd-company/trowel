@@ -73,8 +73,9 @@ subjects:
       max_deliver: 5            # -1 for unlimited (then no DLQ)
       backoff: [1s, 5s, 30s, 2m]   # fewer entries than max_deliver
       max_ack_pending: 64
-      # After max_deliver failures the message is published here with
-      # Relay-* headers describing the failure, then terminated.
+      # After max_deliver failures Trowel attempts a best-effort publish here
+      # with Relay-* headers describing the failure, then terminates the
+      # message even if the dead-letter publish fails.
       dlq_subject: dlq.github-push
     destinations:
       - name: deploy-api

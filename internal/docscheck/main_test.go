@@ -96,46 +96,37 @@ func TestCheckDetectsUnusedListedAsset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	assertContains(t, problems, "asset assets/orphan.txt is listed, but no owning-product page links to it")
+	assertContains(t, problems, "asset assets/orphan.txt is listed, but no owning-product page renders a link")
 }
 
-func TestCheckDetectsRemovedSoleAssetLink(t *testing.T) {
-	dir := setupFixture(t)
-	tutPath := filepath.Join(dir, "tutorial.md")
-	data, err := os.ReadFile(tutPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	updated := strings.Replace(string(data), "![Demo](assets/demo.gif)", "", 1)
-	if err := os.WriteFile(tutPath, []byte(updated), 0o644); err != nil {
-		t.Fatal(err)
-	}
+func TestCheckDetectsRemovedOrCommentedSoleAssetLink(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		replacement string
+	}{
+		{"removed", ""},
+		{"html-commented", "<!-- ![Demo](assets/demo.gif) -->"},
+		{"unreferenced-ref-def", "[unused-demo]: assets/demo.gif"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupFixture(t)
+			tutPath := filepath.Join(dir, "tutorial.md")
+			data, err := os.ReadFile(tutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			updated := strings.Replace(string(data), "![Demo](assets/demo.gif)", tc.replacement, 1)
+			if err := os.WriteFile(tutPath, []byte(updated), 0o644); err != nil {
+				t.Fatal(err)
+			}
 
-	problems, _, err := check(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+			problems, _, err := check(dir)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page renders a link")
+		})
 	}
-	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
-}
-
-func TestCheckRejectsUnreferencedAssetDefinition(t *testing.T) {
-	dir := setupFixture(t)
-	tutPath := filepath.Join(dir, "tutorial.md")
-	data, err := os.ReadFile(tutPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Replace live image link with an unreferenced reference definition.
-	updated := strings.Replace(string(data), "![Demo](assets/demo.gif)", "[unused-demo]: assets/demo.gif", 1)
-	if err := os.WriteFile(tutPath, []byte(updated), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	problems, _, err := check(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
 }
 
 func TestCheckRejectsPercentEncodedAssetPath(t *testing.T) {
@@ -155,10 +146,10 @@ func TestCheckRejectsPercentEncodedAssetPath(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertContains(t, problems, `uses "assets/%64emo.gif" instead of the exact relative asset path "assets/demo.gif"`)
-	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page links to it")
+	assertContains(t, problems, "asset assets/demo.gif is listed, but no owning-product page renders a link")
 }
 
-func TestCheckRejectsMultilineLinksReferenceDefsAutolinksAndSlashRefs(t *testing.T) {
+func TestCheckRejectsBlockquoteRefsBareGFMAutolinksTrailingSlashAndBadHeadingSlug(t *testing.T) {
 	dir := setupFixture(t)
 	ovPath := filepath.Join(dir, "overview.md")
 	body := `---
@@ -168,14 +159,17 @@ product: trowel
 
 ## Architecture
 
-` + "`code`" + ` followed by [inline broken](missing-after-code.md).
+## [Setup](tutorial.md)
+
+` + "`code`" + ` followed by [inline broken](missing-after-code.md), [trailing slash](tutorial.md/), [bad slug](#setup-tutorialmd), [good slug](#setup).
+
+> See [quoted missing][quoted] and bare GFM link https://github.com/wyrd-company/trowel/blob/epic/release-0.4.0/docs/technical-designs/spec.yml
+>
+> [quoted]:
+>   non-existent-quoted.md
 
 See [multiline
-link](missing-multiline.md), [missing ref][missing], [design ref][design], and autolink <https://github.com/wyrd-company/trowel/blob/epic/release-0.4.0/docs/technical-designs/spec.yml>.
-
-[missing]:
-  non-existent-handbook.md
-[design]: https://github.com/wyrd-company/trowel/blob/epic/release-0.4.0/docs/design/other.yml
+link](missing-multiline.md).
 `
 	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -186,10 +180,16 @@ link](missing-multiline.md), [missing ref][missing], [design ref][design], and a
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertContains(t, problems, "missing-after-code.md names a page that does not exist")
-	assertContains(t, problems, "missing-multiline.md names a page that does not exist")
-	assertContains(t, problems, "non-existent-handbook.md names a page that does not exist")
+	assertContains(t, problems, "tutorial.md/ ends with a trailing slash")
+	assertContains(t, problems, "#setup-tutorialmd names a heading this page does not have")
+	assertContains(t, problems, "non-existent-quoted.md names a page that does not exist")
 	assertContains(t, problems, "docs/technical-designs/spec.yml points into the design documents")
-	assertContains(t, problems, "docs/design/other.yml points into the design documents")
+	assertContains(t, problems, "missing-multiline.md names a page that does not exist")
+	for _, p := range problems {
+		if strings.Contains(p, "#setup ") {
+			t.Fatalf("valid rendered heading slug #setup should not fail, got: %s", p)
+		}
+	}
 }
 
 func TestCheckRejectsSameProductAbsoluteAndDesignDocLinks(t *testing.T) {

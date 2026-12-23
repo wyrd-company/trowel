@@ -12,7 +12,7 @@ Trowel bridges HTTP webhooks and NATS JetStream in both directions using a singl
 ## Two directions, one process
 
 - **Webhook to JetStream:** Trowel accepts `POST` requests on configured paths, verifies each request with HMAC, Ed25519, or a static token, optionally reshapes headers and payload with JSONata, expands a subject template, and returns `202 Accepted` only after JetStream acknowledges the publish.
-- **JetStream to HTTP or command:** Trowel consumes JetStream subjects with one durable consumer per destination, optionally transforms each message, and delivers it either to an HTTP endpoint (with optional signing) or to a child process on stdin. Failed deliveries retry on the consumer's backoff schedule and dead-letter when attempts run out.
+- **JetStream to HTTP or command:** Trowel consumes JetStream subjects with one durable consumer per destination, optionally transforms each message, and delivers it either to an HTTP endpoint (with optional signing) or to a child process on stdin. Failed deliveries retry on the consumer's backoff schedule, then Trowel attempts a best-effort dead-letter publish and terminates the message when attempts run out.
 
 Nothing in Trowel is specific to one webhook producer; GitHub webhooks are a common first integration, and [config.example.yml](examples/config.example.yml) illustrates them.
 

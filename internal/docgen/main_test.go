@@ -130,6 +130,18 @@ func TestParseWebhookSourceReflectsStatusChanges(t *testing.T) {
 	t.Fatal("published outcome not found in parsed responses")
 }
 
+func TestFormatByteSizeDerivesLabelFromValue(t *testing.T) {
+	if got := formatByteSize(10 << 20); got != "`10485760` (10 MiB)" {
+		t.Fatalf("unexpected 10 MiB format: %s", got)
+	}
+	if got := formatByteSize(20 << 20); got != "`20971520` (20 MiB)" {
+		t.Fatalf("unexpected 20 MiB format: %s", got)
+	}
+	if got := formatByteSize(1500); got != "`1500`" {
+		t.Fatalf("unexpected byte format: %s", got)
+	}
+}
+
 func TestRunCheckPassesAgainstCommittedDocs(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

@@ -43,7 +43,7 @@ paru -S trowel-bin
 
 ## Configure and start the systemd service
 
-Linux packages install `/usr/bin/trowel`, a `trowel.service` systemd unit, an empty `/etc/trowel/conf.d` directory, and an annotated example at `/usr/share/doc/trowel/config.example.yml` (also downloadable as [config.example.yml](examples/config.example.yml)). A fresh installation stays stopped until you write `/etc/trowel/config.yml` and enable the unit.
+Linux packages install `/usr/bin/trowel`, a `trowel.service` systemd unit, an empty `/etc/trowel/conf.d` directory, and an annotated example at `/usr/share/doc/trowel/config.example.yml` (also downloadable as [config.example.yml](examples/config.example.yml)). A fresh installation stays stopped until you write `/etc/trowel/config.yml` and enable the unit. Before starting Trowel, make sure a JetStream stream already covers every subject your configuration publishes to, consumes, or dead-letters (for the annotated example, a stream covering `github.>` and `dlq.>`).
 
 1. Copy the annotated example and edit it for your NATS server, webhooks, and relays:
 
@@ -53,12 +53,20 @@ sudo cp /usr/share/doc/trowel/config.example.yml /etc/trowel/config.yml
 sudoedit /etc/trowel/config.yml
 ```
 
-2. Validate the configuration and start the service:
+2. Supply every `${NAME}` variable referenced by `/etc/trowel/config.yml` in `/etc/trowel/trowel.env` (mode `0600`), then load it into your shell when running `-validate` (because `trowel -validate` runs outside the systemd unit that reads `trowel.env`):
 
 ```bash
-sudo trowel -config /etc/trowel/config.yml -validate
+sudo tee /etc/trowel/trowel.env >/dev/null <<'EOF'
+NATS_URL=nats://127.0.0.1:4222
+GITHUB_WEBHOOK_SECRET=<github-webhook-secret>
+DEPLOY_HMAC_SECRET=<deploy-hmac-secret>
+EOF
+sudo chmod 0600 /etc/trowel/trowel.env
+sudo bash -c 'set -a; . /etc/trowel/trowel.env; set +a; trowel -config /etc/trowel/config.yml -validate'
 sudo systemctl enable --now trowel
 ```
+
+Replace `<github-webhook-secret>` and `<deploy-hmac-secret>` with your shared secrets (or adjust the variables to match your edited `config.yml`).
 
 3. Verify the service is active and initial startup completed:
 
@@ -145,13 +153,18 @@ sudo install -d -m 0755 /etc/trowel /etc/trowel/conf.d
 sudo install -m 0644 config.example.yml /etc/trowel/config.yml
 ```
 
-2. Edit `/etc/trowel/config.yml` for your NATS server, webhooks, and relays, validate it, and start Trowel:
+2. Edit `/etc/trowel/config.yml` for your NATS server, webhooks, and relays, ensure a JetStream stream covers every configured subject (for `config.example.yml`, `github.>` and `dlq.>`), export every `${NAME}` variable referenced by the file, validate it, and start Trowel:
 
 ```bash
 sudoedit /etc/trowel/config.yml
+export NATS_URL=nats://127.0.0.1:4222
+export GITHUB_WEBHOOK_SECRET=<github-webhook-secret>
+export DEPLOY_HMAC_SECRET=<deploy-hmac-secret>
 trowel -config /etc/trowel/config.yml -validate
 trowel -config /etc/trowel/config.yml
 ```
+
+Replace `<github-webhook-secret>` and `<deploy-hmac-secret>` with your shared secrets (or adjust the variables to match your edited `config.yml`).
 
 3. From another terminal, confirm Trowel finished startup:
 
