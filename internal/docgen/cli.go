@@ -28,6 +28,7 @@ type metricDef struct {
 type appMeta struct {
 	flags         []cliFlag
 	logLevels     []string
+	logLevelEnv   string
 	metrics       []metricDef
 	configFlag    string
 	configEnv     string
@@ -35,8 +36,10 @@ type appMeta struct {
 }
 
 type routeDef struct {
-	pattern  string
-	statuses []int
+	pattern        string
+	statuses       []int
+	readyStatus    int
+	notReadyStatus int
 }
 
 type webhookResponse struct {
@@ -106,7 +109,7 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 	b.WriteString("| Variable | Accepted values | Default | Purpose |\n")
 	b.WriteString("| --- | --- | --- | --- |\n")
 	fmt.Fprintf(b, "| `%s` | file path | `%s` | Path to the YAML configuration file when `-%s` is omitted. |\n", app.configEnv, app.configDefault, app.configFlag)
-	fmt.Fprintf(b, "| `TROWEL_LOG_LEVEL` | %s | `info` | JSON log level written to stderr and exported when OpenTelemetry logs are enabled. |\n", formatCodeList(logLevels))
+	fmt.Fprintf(b, "| `%s` | %s | `info` | JSON log level written to stderr and exported when OpenTelemetry logs are enabled. |\n", app.logLevelEnv, formatCodeList(logLevels))
 	b.WriteString("| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://...` or `https://...` | unset | Enables OTLP export for traces, metrics, and logs. The URL scheme selects TLS (`https://`) or plaintext (`http://`). |\n")
 	b.WriteString("| `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` | `http://...` or `https://...` | unset | Enables OTLP export for one signal (`TRACES`, `METRICS`, or `LOGS`). |\n")
 	b.WriteString("| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, `grpc` | `http/protobuf` | OTLP transport protocol. |\n")
@@ -136,7 +139,10 @@ func generateCLIAndEndpointsReference(root string, app appMeta) ([]byte, error) 
 		case "GET /healthz":
 			fmt.Fprintf(b, "| `GET /healthz` | %s | Returns `ok` while the HTTP server process is running. |\n", codes)
 		case "GET /readyz":
-			fmt.Fprintf(b, "| `GET /readyz` | %s | Startup and shutdown lifecycle flag: returns `200 ready` after initial startup finishes (NATS connected and initial consumers started) and `503 not ready` before startup completes or during shutdown. It does not flip on rejected reloads or later NATS disconnects. |\n", codes)
+			if r.readyStatus == 0 || r.notReadyStatus == 0 {
+				return nil, fmt.Errorf("route GET /readyz in %s must expose both ready and not-ready HTTP status codes", serverPath)
+			}
+			fmt.Fprintf(b, "| `GET /readyz` | %s | Startup and shutdown lifecycle flag: returns `%d ready` after initial startup finishes (NATS connected and initial consumers started) and `%d not ready` before startup completes or during shutdown. It does not flip on rejected reloads or later NATS disconnects. |\n", codes, r.readyStatus, r.notReadyStatus)
 		default:
 			fmt.Fprintf(b, "| `%s` | %s | Built-in server route. |\n", r.pattern, codes)
 		}
@@ -352,13 +358,20 @@ func parseAppSource(filename string) (appMeta, error) {
 		case *ast.FuncDecl:
 			if x.Name.Name == "logLevel" {
 				ast.Inspect(x.Body, func(n ast.Node) bool {
-					cc, ok := n.(*ast.CaseClause)
-					if !ok {
-						return true
-					}
-					for _, expr := range cc.List {
-						if s, ok := stringLit(expr); ok {
-							levels = append(levels, s)
+					switch y := n.(type) {
+					case *ast.CallExpr:
+						if sel, ok := y.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Getenv" && len(y.Args) == 1 {
+							if id, ok := sel.X.(*ast.Ident); ok && id.Name == "os" {
+								if envName, ok := stringLit(y.Args[0]); ok {
+									meta.logLevelEnv = envName
+								}
+							}
+						}
+					case *ast.CaseClause:
+						for _, expr := range y.List {
+							if s, ok := stringLit(expr); ok {
+								levels = append(levels, s)
+							}
 						}
 					}
 					return true
@@ -376,6 +389,9 @@ func parseAppSource(filename string) (appMeta, error) {
 	}
 	if meta.configFlag == "" || meta.configEnv == "" || meta.configDefault == "" {
 		return appMeta{}, fmt.Errorf("config flag metadata not found in %s", filename)
+	}
+	if meta.logLevelEnv == "" {
+		return appMeta{}, fmt.Errorf("log level environment variable not found in logLevel() in %s", filename)
 	}
 	orderedLevels := []string{"debug", "info"}
 	for _, lv := range levels {
@@ -411,7 +427,7 @@ func parseHealthRoutes(filename string) ([]routeDef, error) {
 		if !ok {
 			return true
 		}
-		statuses, err := extractHTTPStatuses(call.Args[1], filename)
+		statuses, writeHeaderStatus, errorStatus, err := extractRouteHTTPStatuses(call.Args[1], filename)
 		if err != nil {
 			parseErr = err
 			return false
@@ -420,7 +436,12 @@ func parseHealthRoutes(filename string) ([]routeDef, error) {
 			parseErr = fmt.Errorf("%s: route %q writes no recognized HTTP status code", filename, pattern)
 			return false
 		}
-		routes = append(routes, routeDef{pattern: pattern, statuses: statuses})
+		routes = append(routes, routeDef{
+			pattern:        pattern,
+			statuses:       statuses,
+			readyStatus:    writeHeaderStatus,
+			notReadyStatus: errorStatus,
+		})
 		return true
 	})
 	if parseErr != nil {
@@ -432,9 +453,11 @@ func parseHealthRoutes(filename string) ([]routeDef, error) {
 	return routes, nil
 }
 
-func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
+func extractRouteHTTPStatuses(node ast.Node, filename string) ([]int, int, int, error) {
 	seen := map[int]bool{}
 	var codes []int
+	writeHeaderStatus := 0
+	errorStatus := 0
 	var parseErr error
 	ast.Inspect(node, func(n ast.Node) bool {
 		if parseErr != nil {
@@ -449,6 +472,7 @@ func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
 			return true
 		}
 		var statusArg ast.Expr
+		isError := false
 		switch sel.Sel.Name {
 		case "WriteHeader":
 			if len(call.Args) == 1 {
@@ -457,6 +481,7 @@ func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
 		case "Error":
 			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "http" && len(call.Args) == 3 {
 				statusArg = call.Args[2]
+				isError = true
 			}
 		default:
 			return true
@@ -466,6 +491,11 @@ func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
 			parseErr = err
 			return false
 		}
+		if isError {
+			errorStatus = code
+		} else {
+			writeHeaderStatus = code
+		}
 		if !seen[code] {
 			seen[code] = true
 			codes = append(codes, code)
@@ -473,10 +503,15 @@ func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
 		return true
 	})
 	if parseErr != nil {
-		return nil, parseErr
+		return nil, 0, 0, parseErr
 	}
 	sort.Ints(codes)
-	return codes, nil
+	return codes, writeHeaderStatus, errorStatus, nil
+}
+
+func extractHTTPStatuses(node ast.Node, filename string) ([]int, error) {
+	codes, _, _, err := extractRouteHTTPStatuses(node, filename)
+	return codes, err
 }
 
 func resolveHTTPStatusExpr(expr ast.Expr, filename string) (int, error) {

@@ -51,7 +51,7 @@ Type `nats stream get ORDERS 2 --json | jq -r '{subject, seq, payload: (.data | 
 Sleep 3s
 Type `touch /tmp/trowel-dlq/ready` Enter
 Sleep 1s
-Type `tmp=$(mktemp) && msg=$(nats stream get ORDERS 2 --json) && b64=$(printf '%s' "$msg" | jq -er '.data // ""') && printf '%s' "$b64" | base64 -d > "$tmp" && nats pub orders.created < "$tmp"; rm -f "$tmp"` Enter
+Type `tmp=$(mktemp) && msg=$(nats stream get ORDERS 2 --json) && b64=$(printf '%s' "$msg" | jq -er '.data // ""') && printf '%s' "$b64" | base64 -d > "$tmp" && nats pub --no-templates --force-stdin orders.created < "$tmp"; rm -f "$tmp"` Enter
 Sleep 2s
 Type `cat /tmp/trowel-dlq/ok.txt` Enter
 Sleep 4s

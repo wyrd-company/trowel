@@ -215,7 +215,7 @@ product: trowel
 
 ## Architecture
 
-Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd-company/trowel/blob/main/docs/design/spec.yml), bad [fragment](tutorial.md#nonexistent).
+Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd-company/trowel/blob/main/docs/design/spec.yml), bad [other repo design doc](https://github.com/wyrd-company/wyrd.foo/blob/main/docs/technical-designs/publishing.yml), bad [fragment](tutorial.md#nonexistent), good [public docs](https://docs.nats.io/nats-concepts/jetstream).
 `
 	if err := os.WriteFile(ovPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -226,8 +226,40 @@ Bad [root link](/docs/trowel/tutorial), bad [design doc](https://github.com/wyrd
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertContains(t, problems, "root-relative same-product link")
-	assertContains(t, problems, "design documents, which are not published")
+	assertContains(t, problems, "trowel/blob/main/docs/design/spec.yml points into the design documents")
+	assertContains(t, problems, "wyrd.foo/blob/main/docs/technical-designs/publishing.yml points into the design documents")
 	assertContains(t, problems, "names a heading tutorial.md does not have")
+	for _, p := range problems {
+		if strings.Contains(p, "docs.nats.io") {
+			t.Fatalf("public upstream docs URL should not fail, got: %s", p)
+		}
+	}
+}
+
+func TestCheckRejectsDirectoryListedAsAsset(t *testing.T) {
+	dir := setupFixture(t)
+	docsYML, err := os.ReadFile(filepath.Join(dir, "docs.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(docsYML), "  - examples/sample.yml", "  - examples/sample.yml\n  - examples", 1)
+	if err := os.WriteFile(filepath.Join(dir, "docs.yml"), []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tutPath := filepath.Join(dir, "tutorial.md")
+	tut, err := os.ReadFile(tutPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tutPath, append(tut, []byte("\nSee [Download examples](examples).\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, _, err := check(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertContains(t, problems, "asset examples is not a regular file")
 }
 
 func TestCheckRejectsInvalidNestedExampleYAML(t *testing.T) {

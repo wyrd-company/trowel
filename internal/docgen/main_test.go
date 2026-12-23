@@ -63,8 +63,9 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutated := strings.Replace(string(orig), `envOr("TROWEL_CONFIG", "config.yml")`, `envOr("CUSTOM_TROWEL_CFG", "trowel.yaml")`, 1)
+	mutated = strings.Replace(mutated, `os.Getenv("TROWEL_LOG_LEVEL")`, `os.Getenv("TROWEL_LOG_VERBOSITY")`, 1)
 	if mutated == string(orig) {
-		t.Fatal("expected envOr in app.go")
+		t.Fatal("expected envOr and TROWEL_LOG_LEVEL in app.go")
 	}
 	p := filepath.Join(t.TempDir(), "app.go")
 	if err := os.WriteFile(p, []byte(mutated), 0o644); err != nil {
@@ -74,6 +75,9 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseAppSource: %v", err)
 	}
+	if meta.logLevelEnv != "TROWEL_LOG_VERBOSITY" {
+		t.Fatalf("expected mutated log level env TROWEL_LOG_VERBOSITY, got %q", meta.logLevelEnv)
+	}
 	cfgBytes, err := generateConfigReference(root, meta)
 	if err != nil {
 		t.Fatalf("generateConfigReference: %v", err)
@@ -81,6 +85,9 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 	cliBytes, err := generateCLIAndEndpointsReference(root, meta)
 	if err != nil {
 		t.Fatalf("generateCLIAndEndpointsReference: %v", err)
+	}
+	if !strings.Contains(string(cliBytes), "`TROWEL_LOG_VERBOSITY`") || strings.Contains(string(cliBytes), "`TROWEL_LOG_LEVEL`") {
+		t.Fatalf("command-line-and-endpoints did not propagate mutated log level env")
 	}
 	for _, doc := range []struct {
 		name string
@@ -95,6 +102,51 @@ func TestAppMetaPropagatesConfigDefaultAndEnvEverywhere(t *testing.T) {
 		if strings.Contains(doc.body, "TROWEL_CONFIG") {
 			t.Fatalf("%s still contained hardcoded TROWEL_CONFIG", doc.name)
 		}
+	}
+}
+
+func TestReadyzStatusPropagatesToBehaviorColumn(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpRoot := t.TempDir()
+	for _, rel := range []string{
+		filepath.Join("internal", "app", "app.go"),
+		filepath.Join("internal", "server", "server.go"),
+		filepath.Join("internal", "webhook", "handler.go"),
+		filepath.Join("internal", "relay", "metrics.go"),
+		filepath.Join("internal", "relay", "relay.go"),
+	} {
+		src, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rel == filepath.Join("internal", "server", "server.go") {
+			src = bytes.Replace(src, []byte("http.StatusServiceUnavailable"), []byte("http.StatusInternalServerError"), 1)
+		}
+		dst := filepath.Join(tmpRoot, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta, err := parseAppSource(filepath.Join(tmpRoot, "internal", "app", "app.go"))
+	if err != nil {
+		t.Fatalf("parseAppSource: %v", err)
+	}
+	cliBytes, err := generateCLIAndEndpointsReference(tmpRoot, meta)
+	if err != nil {
+		t.Fatalf("generateCLIAndEndpointsReference: %v", err)
+	}
+	body := string(cliBytes)
+	if !strings.Contains(body, "| `GET /readyz` | `200`, `500` |") || !strings.Contains(body, "`500 not ready`") {
+		t.Fatalf("expected GET /readyz row to reflect 500 in both columns, got:\n%s", body)
+	}
+	if strings.Contains(body, "`503 not ready`") {
+		t.Fatalf("GET /readyz behavior column retained hardcoded 503")
 	}
 }
 

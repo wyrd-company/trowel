@@ -62,11 +62,11 @@ tmp_payload="$(mktemp)"
 if msg_json="$(nats stream get <stream> <sequence> --json)" &&
    b64="$(printf '%s' "$msg_json" | jq -er '.data // ""')" &&
    printf '%s' "$b64" | base64 -d > "$tmp_payload"; then
-  nats pub <origin-subject> < "$tmp_payload"
+  nats pub --no-templates --force-stdin <origin-subject> < "$tmp_payload"
 fi
 rm -f "$tmp_payload"
 ```
 
-Replace `<origin-subject>`, `<stream>`, and `<sequence>` with the dead-letter message's `Relay-Origin-Subject`, stream name, and stream sequence number.
+`--no-templates --force-stdin` sends the decoded bytes verbatim so payloads containing Go template syntax such as `{{ ... }}` are never expanded by the `nats` CLI. Replace `<origin-subject>`, `<stream>`, and `<sequence>` with the dead-letter message's `Relay-Origin-Subject`, stream name, and stream sequence number.
 
 3. Verify the previously failing destination specifically succeeded in Trowel's stderr logs (`"msg":"delivered"` with `"destination":"<destination>"`) or in `trowel.relay.deliveries` filtered by `trowel.destination.name="<destination>"` and `trowel.outcome="delivered"`. Replace `<destination>` with the `Relay-Destination` header value from step 1.

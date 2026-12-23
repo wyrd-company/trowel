@@ -106,9 +106,10 @@ type link struct {
 }
 
 var (
-	// Matches GitHub blob/tree/raw and raw.githubusercontent.com URLs pointing into docs/,
-	// including slash-containing refs such as epic/release-0.4.0.
-	designDocsURL = regexp.MustCompile(`^https?://(?:github\.com/wyrd-company/trowel/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/trowel/.+?)/docs/`)
+	// Matches GitHub blob/tree/raw and raw.githubusercontent.com URLs pointing into
+	// internal design/builder docs across repositories (any wyrd-company repo /docs/
+	// outside /docs/user/, or any GitHub repo /docs/technical-designs/ or /docs/design/).
+	designDocsURL = regexp.MustCompile(`^https?://(?:(?:github\.com/wyrd-company/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/wyrd-company/[^/]+/.+?)/docs/|(?:github\.com/[^/]+/[^/]+/(?:blob|tree|raw)/.+?|raw\.githubusercontent\.com/[^/]+/[^/]+/.+?)/docs/(?:technical-designs|design|architecture|decisions|adr)/)`)
 	sameSiteURL   = regexp.MustCompile(`^https?://wyrd\.foo/docs/trowel(?:/|$|#)`)
 	envRefRe      = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
@@ -208,8 +209,11 @@ func check(dir string) ([]string, string, error) {
 			report("docs.yml: asset %s is listed twice", a)
 		}
 		listed[a] = true
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(a))); err != nil {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(a)))
+		if err != nil {
 			report("docs.yml: asset %s does not exist in %s", a, docsDir)
+		} else if !info.Mode().IsRegular() {
+			report("docs.yml: asset %s is not a regular file, so wyrd.foo cannot publish it", a)
 		}
 	}
 	for _, rel := range others {
