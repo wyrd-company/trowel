@@ -1,0 +1,39 @@
+name: Build the Trowel candidate image
+description: Push the candidate image index and record its digest.
+
+inputs:
+  image:
+    description: Registry image name
+    required: true
+  tag:
+    description: Candidate tag
+    required: true
+  version:
+    description: Trowel version embedded in the binary
+    required: true
+  digest-file:
+    description: Output file for the pushed image index digest
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      with:
+        platforms: arm64
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - name: Push the Linux amd64 and arm64 candidate
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        TAG: ${{ inputs.tag }}
+        VERSION: ${{ inputs.version }}
+        DIGEST_FILE: ${{ inputs.digest-file }}
+      run: |
+        set -euo pipefail
+        metadata="$(mktemp)"
+        trap 'rm -f "$metadata"' EXIT
+        docker buildx build --platform linux/amd64,linux/arm64 \
+          --build-arg "VERSION=$VERSION" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+          --tag "$IMAGE:$TAG" --push --metadata-file "$metadata" .
+        jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata" > "$DIGEST_FILE"

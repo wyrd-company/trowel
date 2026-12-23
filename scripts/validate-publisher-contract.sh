@@ -2,8 +2,13 @@
 
 set -euo pipefail
 
+rehearsal=false
+if [[ "${1:-}" == --rehearsal ]]; then
+  rehearsal=true
+  shift
+fi
 if [[ "$#" -ne 5 ]]; then
-  echo "usage: validate-publisher-contract.sh PUBLISHER COMMIT MANIFEST ARTIFACTS OUTPUT" >&2
+  echo "usage: validate-publisher-contract.sh [--rehearsal] PUBLISHER COMMIT MANIFEST ARTIFACTS OUTPUT" >&2
   exit 2
 fi
 
@@ -54,8 +59,22 @@ git -C "$inbox" add -- "$submitted_path"
 git -C "$inbox" commit --quiet -m "Add package release manifest"
 inbox_commit="$(git -C "$inbox" rev-parse HEAD)"
 submitted_manifest="$inbox/$submitted_path"
-python3 "$repository_script" validate-queue \
-  "$inbox" "$inbox_commit" "$submitted_path" "$allowlist"
+if [[ "$rehearsal" == true ]]; then
+  # Rehearsals have no public source tag. Use the pinned queue validator for
+  # the inbox commit and allowlist, without its CLI's live source-tag lookup.
+  python3 - "$repository_script" "$inbox" "$inbox_commit" "$submitted_path" "$allowlist" <<'PYTHON'
+import runpy
+import sys
+from pathlib import Path
+
+script, inbox, commit, manifest, allowlist = sys.argv[1:]
+publisher = runpy.run_path(script)
+publisher["validate_queue_commit"](Path(inbox), commit, manifest, Path(allowlist))
+PYTHON
+else
+  python3 "$repository_script" validate-queue \
+    "$inbox" "$inbox_commit" "$submitted_path" "$allowlist"
+fi
 python3 "$repository_script" stage "$submitted_manifest" "$artifacts" "$stage" "$public_key"
 python3 "$repository_script" render-aur "$submitted_manifest" "$aur" --artifacts "$artifacts"
 test -s "$stage/.new-rpms"

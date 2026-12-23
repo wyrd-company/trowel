@@ -1,0 +1,42 @@
+name: Build the Trowel candidate Feature
+description: Package and push the Feature and its collection metadata under the candidate tag.
+
+inputs:
+  feature:
+    description: Registry Feature name
+    required: true
+  collection:
+    description: Registry collection name
+    required: true
+  tag:
+    description: Candidate tag
+    required: true
+  version:
+    description: Expected Feature version
+    required: true
+  digest-file:
+    description: Output file for the Feature digest
+    required: true
+  collection-digest-file:
+    description: Output file for the collection metadata digest
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      with:
+        version: "1.3.0"
+    - name: Package and push the candidate
+      shell: bash
+      env:
+        FEATURE: ${{ inputs.feature }}
+        COLLECTION: ${{ inputs.collection }}
+        TAG: ${{ inputs.tag }}
+        VERSION: ${{ inputs.version }}
+        DIGEST_FILE: ${{ inputs.digest-file }}
+        COLLECTION_DIGEST_FILE: ${{ inputs.collection-digest-file }}
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_ACTION_PATH/build.sh" "$FEATURE" "$COLLECTION" "$TAG" "$VERSION" \
+          "$DIGEST_FILE" "$COLLECTION_DIGEST_FILE"

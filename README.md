@@ -49,7 +49,7 @@ Secrets can be inline, read from files, or read from OpenBao or Vault over https
 - APT, RPM, and AUR (`trowel-bin`) packages from [repo.wyrd.foo](https://repo.wyrd.foo), with a systemd unit. See [`docs/user/install.md`](docs/user/install.md).
 - Container image `ghcr.io/wyrd-company/trowel`.
 - Release archives and checksums on [GitHub releases](https://github.com/wyrd-company/trowel/releases).
-- Devcontainer Feature `ghcr.io/wyrd-company/trowel/trowel`, which runs Trowel under s6-overlay. See [`docs/user/devcontainer.md`](docs/user/devcontainer.md). Its source is [`features/`](features).
+- Devcontainer Feature `ghcr.io/wyrd-company/trowel-features/trowel`, which runs Trowel under s6-overlay. See [`docs/user/devcontainer.md`](docs/user/devcontainer.md). Its source is [`features/`](features).
 
 ## Development
 
@@ -70,17 +70,11 @@ Feature tests need Docker and the [devcontainer CLI](https://github.com/devconta
 
 ## Releases
 
-[Intentional](https://wyrd.foo/docs/intentional) is the only version and release mechanism. Record a user-visible change with `intentional add`, and release with `intentional plan`, `apply`, and `tag`. `apply` writes `CHANGELOG.md` and the Feature version. Tags are bare SemVer values such as `0.1.0`.
+Record a user-visible change with [Intentional](https://intentional.foo/) using `intentional add`. After CI succeeds on the default branch, [Intentional Release](https://intentional.foo/docs/release/release-chain/) applies pending intents, writes the changelog and version projections, and tags the release. The chain stages and smoke tests its assets before publishing.
 
-The docs unit can tag the same commit (`trowel-docs@<version>`), so the Release workflow builds the release tag by name. To rebuild a release, run Release by hand with the `tag` input; then run Publish to wyrd.foo with that tag as `ref`, because only tag-push release runs trigger docs publishing.
+A Trowel release publishes GoReleaser archives, DEB and RPM packages, `checksums.txt`, and `release-manifest.json` on GitHub. It also publishes the multi-platform image at `ghcr.io/wyrd-company/trowel` and the Dev Container Feature at `ghcr.io/wyrd-company/trowel-features/trowel`. The package hook submits the build's retained manifest to [repo.wyrd.foo](https://github.com/wyrd-company/repo.wyrd.foo). The docs hook publishes the release and `docs/user/` to wyrd.foo once the three targets are public.
 
-Pushing a release tag:
-
-1. Proves the pinned [repo.wyrd.foo](https://github.com/wyrd-company/repo.wyrd.foo) publisher contract, then creates the GitHub release with archives, DEB and RPM packages, `checksums.txt`, and notes from `CHANGELOG.md`.
-2. Publishes the multi-arch image as `:<version>`, `:<major>.<minor>`, and `:latest`. Nothing publishes from `main` alone.
-3. After the release succeeds, submits the release manifest to repo.wyrd.foo, publishes the product and `docs/user/` to wyrd.foo through the wyrd.foo v2 reusable workflow, and publishes the devcontainer Feature.
-
-`REPO_WYRD_FOO_PUBLISHER_COMMIT` in `.github/workflows/release.yml` pins the repo.wyrd.foo commit whose publisher contract and `config/products.json` each release is checked against. Move it when repo.wyrd.foo changes that contract or trowel's allowlist entry.
+`REPO_WYRD_FOO_PUBLISHER_COMMIT` in the [release build action](.github/actions/build-release/action.yml) pins the publisher contract and its Trowel allowlist entry. Update the build pin and the [submission action pin](.github/workflows/submit-package.yml) together when updating that contract.
 
 Publishing uses these repository or organization secrets:
 
@@ -89,6 +83,6 @@ Publishing uses these repository or organization secrets:
 - `WYRD_TOOLS_DOCS_PUBLISHER_APP_ID`
 - `WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY`
 
-Pushing a docs tag, `trowel-docs@<version>`, publishes the docs alone. A docs-only fix is a `trowel-docs` intent: it releases the docs unit on its own. A push to `main` does not publish docs.
+Record docs-only changes as `trowel-docs` intents. The docs-only hook publishes those releases to wyrd.foo, and the code hook publishes the docs when both units release together.
 
-Recover a failed step by dispatching Submit package release, Publish to wyrd.foo (with the tag or commit as `ref`), or Publish devcontainer Feature with the release tag.
+Retry failed jobs in the original Release run to reuse its staged assets and package handoff. Use [Publish docs](.github/workflows/publish-docs.yml) with a tag or commit as `ref` to publish documentation manually.

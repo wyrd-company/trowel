@@ -4,7 +4,7 @@ product: trowel
 order: 5
 ---
 
-`ghcr.io/wyrd-company/trowel/trowel` installs Trowel in a dev container and
+`ghcr.io/wyrd-company/trowel-features/trowel` installs Trowel in a dev container and
 runs it as an [s6-overlay](https://github.com/just-containers/s6-overlay)
 longrun service. It needs a Debian or Ubuntu image with s6-overlay 3 and
 `/init` as PID 1, such as the Wyrd Company base image, on `amd64` or `arm64`.
@@ -15,7 +15,7 @@ Keep the image command with `"overrideCommand": false`.
   "image": "ghcr.io/wyrd-company/devcontainers/base:noble",
   "overrideCommand": false,
   "features": {
-    "ghcr.io/wyrd-company/trowel/trowel:0": {
+    "ghcr.io/wyrd-company/trowel-features/trowel:0": {
       "natsUrl": "nats://nats:4222"
     }
   }
@@ -23,6 +23,8 @@ Keep the image command with `"overrideCommand": false`.
 ```
 
 The Feature's major version follows Trowel's.
+
+Starting with Trowel 0.4.0, change `ghcr.io/wyrd-company/trowel/trowel:0` in existing `devcontainer.json` files to `ghcr.io/wyrd-company/trowel-features/trowel:0`, then rebuild the dev container.
 
 ## Options
 
