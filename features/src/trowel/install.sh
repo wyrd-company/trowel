@@ -148,6 +148,12 @@ if [ -e "\${secret_file}" ] && [ ! -r "\${secret_file}" ]; then
     echo "[trowel] ERROR: \${secret_file} exists but is not readable by \$(id -un)." >&2
     exit 1
 fi
+# These variables can make a process load code, so root takes them only from root.
+if [ "\$(id -u)" -eq 0 ] && [ -e "\${secret_file}" ] \\
+    && { [ ! -O "\${secret_file}" ] || [ ! -O "\${secret_file%/*}" ]; }; then
+    echo "[trowel] ERROR: \${secret_file} or its directory does not belong to root, which runs Trowel." >&2
+    exit 1
+fi
 if [ -r "\${secret_file}" ]; then
     # Values are literal text, not shell. The container environment takes precedence.
     while IFS= read -r line || [ -n "\${line}" ]; do
@@ -184,10 +190,40 @@ if [ -d /etc/s6-overlay/s6-rc.d/ansible-setup ]; then
 fi
 printf -v quoted_user '%q' "${service_user}"
 printf -v quoted_home '%q' "${service_home}"
-cat >"${service_dir}/run" <<EOF
-#!/command/with-contenv bash
-exec s6-setuidgid ${quoted_user} env HOME=${quoted_home} USER=${quoted_user} /usr/local/bin/trowel-service
+# s6 runs this script as root. The container environment can name commands and
+# files that another account can write, so root never uses it: the script fixes
+# its own PATH, and -p ignores BASH_ENV.
+cat >"${service_dir}/run" <<'EOF'
+#!/bin/bash -p
+set -euo pipefail
+service_path="${PATH}"
+export PATH=/command:/usr/sbin:/usr/bin:/sbin:/bin
 EOF
+if [ "${service_user}" = root ]; then
+    # Trowel stays root here, so it gets only the variables named below.
+    cat >>"${service_dir}/run" <<EOF
+environment=(PATH="\${PATH}" HOME=${quoted_home} USER=root)
+for name in TZ LANG LC_ALL HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy \\
+    SSH_AUTH_SOCK BAO_ADDR VAULT_ADDR TROWEL_LOG_LEVEL OTEL_SDK_DISABLED OTEL_SERVICE_NAME \\
+    OTEL_RESOURCE_ATTRIBUTES OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_PROTOCOL; do
+    file="/run/s6/container_environment/\${name}"
+    if [ -f "\${file}" ]; then
+        environment+=("\${name}=\$(<"\${file}")")
+    elif [ -n "\${!name+x}" ]; then
+        # With S6_KEEP_ENV=1 the variables are in this script's own environment.
+        environment+=("\${name}=\${!name}")
+    fi
+done
+exec env -i "\${environment[@]}" /usr/local/bin/trowel-service
+EOF
+else
+    cat >>"${service_dir}/run" <<EOF
+# With S6_KEEP_ENV=1, with-contenv does not load the container's PATH again.
+[ "\${S6_KEEP_ENV:-}" != 1 ] || PATH="\${service_path}"
+exec /command/s6-setuidgid ${quoted_user} /command/with-contenv \\
+    /usr/bin/env HOME=${quoted_home} USER=${quoted_user} /usr/local/bin/trowel-service
+EOF
+fi
 chmod 0755 "${service_dir}/run"
 touch /etc/s6-overlay/user-bundles.d/user/contents.d/trowel
 

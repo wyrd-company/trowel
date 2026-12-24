@@ -25,4 +25,19 @@ Installs [Trowel](https://wyrd.foo/docs/trowel), a webhook and [NATS JetStream](
 
 With the [Ansible](https://www.ansible.com) Feature, `ghcr.io/wyrd-company/devcontainers/ansible`, installed in the same dev container, Trowel starts only after the Feature's `ansible-setup` s6-rc oneshot succeeds, so Ansible can provision `/etc/trowel` and the secret file first. Trowel's Feature installs after Ansible's and adds the dependency only when that service definition exists. Without the Ansible Feature, Trowel starts as before. The dependency is independent of the [OpenBao](https://openbao.org) Agent Feature's.
 
+## Service user
+
+The s6 service script runs as root only to switch to the service user. It uses a fixed `PATH` and ignores `BASH_ENV`, so a directory or file of that user cannot change what root runs. Trowel then runs with the container's full environment.
+
+With `serviceUser` set to `root`, or `automatic` when no other user exists, Trowel does not get the container's environment, because it can name files that another user can write. It gets:
+
+- a fixed `PATH` of system directories, `HOME` and `USER`
+- `TZ`, `LANG`, `LC_ALL` and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, in upper or lower case)
+- `SSH_AUTH_SOCK`, `BAO_ADDR` and `VAULT_ADDR`
+- `TROWEL_LOG_LEVEL`, `OTEL_SDK_DISABLED`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`
+
+Put any other variable that the configuration reads in `/run/openbao/secrets/trowel.env`. As root, Trowel starts only when root owns that file and its directory. Let only root write `/etc/trowel`, because a command destination in it runs as root.
+
+Do not set `LD_PRELOAD` or `LD_LIBRARY_PATH` in `containerEnv` to a directory that another user can write. They reach `/init` before any service script runs.
+
 See [Run Trowel in a dev container](https://wyrd.foo/docs/trowel/run-in-a-dev-container) for configuration, the secret file, and installed files.

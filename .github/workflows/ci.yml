@@ -103,3 +103,6 @@ jobs:
 
       - name: Test the Feature under s6-overlay
         run: task feature:runtime
+
+      - name: Test that the service user cannot influence root
+        run: task feature:root-isolation

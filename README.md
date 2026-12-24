@@ -64,7 +64,7 @@ task validate CONFIG=config.yml
 
 The end-to-end test starts an embedded NATS server. The OpenBao tests run a real `bao server -dev` and skip without one; set `TROWEL_BAO` to the binary or put `bao` on `PATH`. `task ci` fails when they skip.
 
-Feature tests need Docker and the [devcontainer CLI](https://github.com/devcontainers/cli): `task feature:test` and `task feature:runtime` install a binary built from the checkout. The Ansible Feature is not published yet, so `task feature:test` copies the Feature to `.tmp/feature-test` without `installsAfter` entries that do not resolve, and an `ansible-setup` fixture in `features/test/trowel/trowel-ansible-setup/` stands in for it.
+Feature tests need Docker and the [devcontainer CLI](https://github.com/devcontainers/cli): `task feature:test` and `task feature:runtime` install a binary built from the checkout. `task feature:root-isolation` checks that the service user cannot influence what the s6 service does as root. The Ansible Feature is not published yet, so `task feature:test` copies the Feature to `.tmp/feature-test` without `installsAfter` entries that do not resolve, and an `ansible-setup` fixture in `features/test/trowel/trowel-ansible-setup/` stands in for it.
 
 `task demo` records the documentation captures in `docs/user/assets/` (`demo.gif`, `reload.gif`, `secrets-rotation.gif`, `dlq-replay.gif`, `install-and-start.gif`, `devcontainer-service.gif`, and `validate-ready.png`) from the tapes under [`docs/demo/`](docs/demo) with vhs in Docker. `task docs:generate` regenerates `docs/user/reference/` and `docs/user/examples/config.example.yml`, and `task docs:check` checks generated drift, links, examples, and asset usage.
 

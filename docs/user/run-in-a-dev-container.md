@@ -64,6 +64,8 @@ template {
 
 Because `/usr/local/bin/trowel-service` sources `/run/openbao/secrets/trowel.env` once before `exec`, rotating a secret inside `trowel.env` requires **restarting** the s6 service (`sudo /command/s6-svc -r /run/service/trowel`). For zero-restart secret rotation on `SIGHUP`, render a dedicated file read via `*_file` or use Trowel's native `*_vault` references directly; see [Configure secrets with files, OpenBao, or Vault](configure-secrets.md).
 
+When Trowel runs as `root` (`"serviceUser": "root"`), it starts only when root owns `trowel.env` and its directory, and it gets only [some of the container's variables](https://github.com/wyrd-company/trowel/blob/main/features/src/trowel/README.md#service-user). Put any other variable that your configuration reads in `trowel.env`.
+
 ## 4. Coordinate startup with the Ansible Feature
 
 When `ghcr.io/wyrd-company/devcontainers/ansible` is installed in the same dev container, the Trowel Feature installs after it and adds an `s6-rc` dependency on `ansible-setup`. Trowel starts only after `ansible-setup` succeeds, allowing Ansible to render `/etc/trowel` and secret files first. If `ansible-setup` fails, Trowel does not start. Without the Ansible Feature, Trowel starts without that dependency.

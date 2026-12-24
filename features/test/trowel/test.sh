@@ -13,7 +13,7 @@ check "trowel launcher passes the config as a flag" grep -q '^exec /usr/local/bi
 check "trowel service is registered" test -f /etc/s6-overlay/user-bundles.d/user/contents.d/trowel
 check "trowel service is a longrun" grep -qx longrun /etc/s6-overlay/s6-rc.d/trowel/type
 check "trowel service depends on base" test -f /etc/s6-overlay/s6-rc.d/trowel/dependencies.d/base
-check "trowel service runs as the automatic service user" grep -q '^exec s6-setuidgid vscode ' /etc/s6-overlay/s6-rc.d/trowel/run
+check "trowel service runs as the automatic service user" grep -q '^exec /command/s6-setuidgid vscode ' /etc/s6-overlay/s6-rc.d/trowel/run
 check "trowel service receives the service user home" grep -q " HOME=${TROWEL_HOME_DIR} " /etc/s6-overlay/s6-rc.d/trowel/run
 check "trowel service receives the service user name" grep -q ' USER=vscode ' /etc/s6-overlay/s6-rc.d/trowel/run
 check "trowel launcher loads the conventional secret file" grep -Fq 'secret_file=/run/openbao/secrets/trowel.env' /usr/local/bin/trowel-service

@@ -132,6 +132,7 @@ tasks:
 
   feature:binary:
     desc: Build a linux/amd64 binary the devcontainer Feature tests install
+    run: once
     cmds:
       - >-
         CGO_ENABLED=0 GOOS=linux GOARCH=amd64
@@ -158,6 +159,24 @@ tasks:
     deps: [ feature:binary ]
     cmds:
       - BASE_IMAGE={{.FEATURE_BASE_IMAGE}} features/test/trowel/runtime.sh
+
+  feature:root-isolation:
+    desc: Check that the service user cannot influence what the s6 service does as root (needs Docker Compose)
+    deps:
+      - for:
+          matrix:
+            BASE: [ noble, resolute ]
+            ACCOUNT: [ vscode, root ]
+        task: feature:root-isolation:case
+        vars:
+          BASE: '{{.ITEM.BASE}}'
+          ACCOUNT: '{{.ITEM.ACCOUNT}}'
+
+  feature:root-isolation:case:
+    internal: true
+    deps: [ feature:binary ]
+    cmds:
+      - BASE_IMAGE=ghcr.io/wyrd-company/devcontainers/base:{{.BASE}} features/test/trowel/root-isolation.sh {{.ACCOUNT}}
 
   demo:
     desc: Record documentation captures in docs/user/assets/ with vhs (needs Docker)
