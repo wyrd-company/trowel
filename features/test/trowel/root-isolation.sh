@@ -115,29 +115,31 @@ check() {
 }
 
 refusals() {
-    docker logs "${name}" 2>&1 | grep -c 'does not belong to root' || true
+    docker logs "${name}" 2>&1 | grep -c 'another account can change' || true
 }
 
-# As root, Trowel reads the secret file only when root owns it and its directory.
+# As root, Trowel reads the secret file only when no other account can write or replace it.
 check_root_secrets() {
-    local environment path before _
+    local environment change path before _
     as root "install -d -m 0755 ${secret_dir} && echo SAMPLE_SECRET=sample-secret >${secret_dir}/trowel.env"
     restart
     wait_trowel "${trowel_pid}"
     environment="$(as "${user}" "tr '\\0' '\\n' </proc/${trowel_pid}/environ")"
     has_variable SAMPLE_SECRET=sample-secret
-    for path in "${secret_dir}/trowel.env" "${secret_dir}"; do
-        as root "chown vscode ${path}"
+    for change in "chown vscode ${secret_dir}/trowel.env" "chown vscode ${secret_dir}" \
+        "chmod o+w ${secret_dir}/trowel.env" "chmod o+w ${secret_dir}"; do
+        path="${change##* }"
+        as root "${change}"
         before="$(refusals)"
         restart
         for _ in $(seq 1 60); do
             [ "$(refusals)" -eq "${before}" ] || break
             sleep 0.5
         done
-        [ "$(refusals)" -gt "${before}" ] || fail "root Trowel did not refuse ${path}, which vscode owns."
+        [ "$(refusals)" -gt "${before}" ] || fail "root Trowel did not refuse ${path} after ${change}."
         ! as root "pgrep --full --exact '/usr/local/bin/trowel -config /etc/trowel/config.yml'" >/dev/null \
-            || fail "root Trowel started with variables from ${path}, which vscode owns."
-        as root "chown root ${path}"
+            || fail "root Trowel started with variables from ${path} after ${change}."
+        as root "chown root ${path} && chmod o-w ${path}"
     done
 }
 

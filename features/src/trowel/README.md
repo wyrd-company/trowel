@@ -36,7 +36,7 @@ With `serviceUser` set to `root`, or `automatic` when no other user exists, Trow
 - `SSH_AUTH_SOCK`, `BAO_ADDR` and `VAULT_ADDR`
 - `TROWEL_LOG_LEVEL`, `OTEL_SDK_DISABLED`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`
 
-Put any other variable that the configuration reads in `/run/openbao/secrets/trowel.env`. As root, Trowel starts only when root owns that file and its directory. Let only root write `/etc/trowel`, because a command destination in it runs as root.
+Put any other variable that the configuration reads in `/run/openbao/secrets/trowel.env`. As root, Trowel starts only when no other user can write that file or its directory. If you mount a directory over `/etc/trowel`, use one that only root can write, not one in the workspace: a command destination in it runs as root, and a read-only mount does not stop another user from editing the source.
 
 Do not set `LD_PRELOAD` or `LD_LIBRARY_PATH` in `containerEnv` to a directory that another user can write. They reach `/init` before any service script runs.
 

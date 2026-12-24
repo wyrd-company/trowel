@@ -136,8 +136,14 @@ EOF
 chmod 0644 "${config_file}"
 
 printf -v quoted_config '%q' "${config_file}"
+# As root, the launcher uses nothing from the environment that another account
+# can choose. The service user keeps the container's PATH and BASH_ENV.
+launcher_start='#!/usr/bin/env bash'
+if [ "${service_user}" = root ]; then
+    launcher_start=$'#!/bin/bash -p\nexport PATH=/command:/usr/sbin:/usr/bin:/sbin:/bin'
+fi
 cat >/usr/local/bin/trowel-service <<EOF
-#!/usr/bin/env bash
+${launcher_start}
 set -euo pipefail
 
 secret_file=/run/openbao/secrets/trowel.env
@@ -148,10 +154,11 @@ if [ -e "\${secret_file}" ] && [ ! -r "\${secret_file}" ]; then
     echo "[trowel] ERROR: \${secret_file} exists but is not readable by \$(id -un)." >&2
     exit 1
 fi
-# These variables can make a process load code, so root takes them only from root.
+# These variables can make a process load code, so root takes them only from a
+# file that no other account can write or replace.
 if [ "\$(id -u)" -eq 0 ] && [ -e "\${secret_file}" ] \\
-    && { [ ! -O "\${secret_file}" ] || [ ! -O "\${secret_file%/*}" ]; }; then
-    echo "[trowel] ERROR: \${secret_file} or its directory does not belong to root, which runs Trowel." >&2
+    && [ -n "\$(find /run/openbao "\${secret_file%/*}" "\${secret_file}" -maxdepth 0 \\( ! -uid 0 -o -perm /022 \\))" ]; then
+    echo "[trowel] ERROR: Trowel runs as root, but another account can change \${secret_file} or its directory." >&2
     exit 1
 fi
 if [ -r "\${secret_file}" ]; then

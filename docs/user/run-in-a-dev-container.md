@@ -46,6 +46,8 @@ Bind-mount a directory containing `config.yml` and an optional `conf.d/` subdire
 
 Mount the directory rather than a single file: editors that save by atomic rename leave a single-file bind mount pointing at the old inode until the container is rebuilt.
 
+When Trowel runs as `root`, use a source directory that only root can write, not one in the workspace: a command destination in it runs as root, and a read-only mount does not stop another user from editing the source.
+
 ## 3. Supply secrets with OpenBao Agent or `*_vault`
 
 The s6 launcher (`/usr/local/bin/trowel-service`) sources `NAME=value` pairs from `/run/openbao/secrets/trowel.env` before `exec`ing Trowel whenever that file exists, preserving variables already set in the container environment. When the OpenBao Agent Feature (`ghcr.io/wyrd-company/devcontainers/openbao-agent`) is installed, Trowel's `s6-rc` service waits for `openbao-secrets` before starting:
@@ -64,7 +66,7 @@ template {
 
 Because `/usr/local/bin/trowel-service` sources `/run/openbao/secrets/trowel.env` once before `exec`, rotating a secret inside `trowel.env` requires **restarting** the s6 service (`sudo /command/s6-svc -r /run/service/trowel`). For zero-restart secret rotation on `SIGHUP`, render a dedicated file read via `*_file` or use Trowel's native `*_vault` references directly; see [Configure secrets with files, OpenBao, or Vault](configure-secrets.md).
 
-When Trowel runs as `root` (`"serviceUser": "root"`), it starts only when root owns `trowel.env` and its directory, and it gets only [some of the container's variables](https://github.com/wyrd-company/trowel/blob/main/features/src/trowel/README.md#service-user). Put any other variable that your configuration reads in `trowel.env`.
+When Trowel runs as `root` (`"serviceUser": "root"`), it starts only when no other user can write `trowel.env` or its directory, and it gets only [some of the container's variables](https://github.com/wyrd-company/trowel/blob/main/features/src/trowel/README.md#service-user). Put any other variable that your configuration reads in `trowel.env`.
 
 ## 4. Coordinate startup with the Ansible Feature
 
