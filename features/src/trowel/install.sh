@@ -150,18 +150,20 @@ secret_file=/run/openbao/secrets/trowel.env
 if [ -x /usr/local/bin/openbao-wait-for-secrets ]; then
     /usr/local/bin/openbao-wait-for-secrets trowel
 fi
-if [ -e "\${secret_file}" ] && [ ! -r "\${secret_file}" ]; then
-    echo "[trowel] ERROR: \${secret_file} exists but is not readable by \$(id -un)." >&2
-    exit 1
-fi
-# These variables can make a process load code, so root takes them only from a
-# file that no other account can write or replace.
-if [ "\$(id -u)" -eq 0 ] && [ -e "\${secret_file}" ] \\
-    && [ -n "\$(find /run/openbao "\${secret_file%/*}" "\${secret_file}" -maxdepth 0 \\( ! -uid 0 -o -perm /022 \\))" ]; then
-    echo "[trowel] ERROR: Trowel runs as root, but another account can change \${secret_file} or its directory." >&2
-    exit 1
-fi
-if [ -r "\${secret_file}" ]; then
+# One test decides whether to load the file, so a file that appears later is
+# never loaded without the checks.
+if [ -e "\${secret_file}" ]; then
+    if [ ! -r "\${secret_file}" ]; then
+        echo "[trowel] ERROR: \${secret_file} exists but is not readable by \$(id -un)." >&2
+        exit 1
+    fi
+    # These variables can make a process load code, so root takes them only from
+    # a file that no other account can write or replace.
+    if [ "\$(id -u)" -eq 0 ] \\
+        && [ -n "\$(find /run/openbao "\${secret_file%/*}" "\${secret_file}" -maxdepth 0 \\( ! -uid 0 -o -perm /022 \\))" ]; then
+        echo "[trowel] ERROR: Trowel runs as root, but another account can change \${secret_file} or its directory." >&2
+        exit 1
+    fi
     # Values are literal text, not shell. The container environment takes precedence.
     while IFS= read -r line || [ -n "\${line}" ]; do
         line="\${line#"\${line%%[![:space:]]*}"}"
