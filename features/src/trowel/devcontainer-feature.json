@@ -1,6 +1,6 @@
 {
   "id": "trowel",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "name": "Trowel",
   "documentationURL": "https://wyrd.foo/docs/trowel/run-in-a-dev-container",
   "description": "Installs Trowel, a webhook and NATS JetStream relay, and runs it as an s6-overlay service.",
