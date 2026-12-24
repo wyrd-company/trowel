@@ -2,8 +2,8 @@
 # Describes the release release.yml was started for, from Git alone, after
 # `intentional verify` checks it: the release units it carries, the publish
 # targets of the plan data whose release unit it carries, and the release
-# notes of the unit at the staging tag. Runs in a checkout of the release's
-# version tag, with its tags and Intentional on PATH.
+# notes. Runs in a checkout of the release's version tag, with its tags and
+# Intentional on PATH.
 #
 # Usage: describe.sh <release> <work directory>
 #
@@ -13,7 +13,9 @@
 #   commit   the commit the release's version tag names
 #   staging-tag  the tag of the draft GitHub Release
 #   targets  the names of the publish targets it carries, as JSON
-#   notes    a file holding the release notes of the unit at the staging tag
+#   notes    a file holding the release notes: those of the GitHub Release
+#            target's unit when the release carries that target, and those of
+#            every unit otherwise, under a heading each when there are several
 
 set -euo pipefail
 
@@ -74,18 +76,20 @@ targets="$(jq -L "$(dirname "${BASH_SOURCE[0]}")/.." --compact-output --argjson 
   "$plan_data")"
 
 # Use the GitHub Release target's unit for both the draft tag and its
-# notes. Without that target, use the first unit, whose tag dispatched us.
+# notes. Without that target, use the first unit, whose tag dispatched us, and
+# the notes of every unit.
 staging_unit="$(jq --compact-output --argjson units "$units" '
   .targets["github-release"].release_unit as $unit
   | first($units[] | select(.id == $unit)) // $units[0]
 ' "$plan_data")"
 staging_tag="$(jq --raw-output '.tag' <<<"$staging_unit")"
 
-# The draft and announcement share the changelog section for this version.
-version="$(jq --raw-output '.version' <<<"$staging_unit")"
-changelog="$(jq --raw-output --argjson unit "$staging_unit" '.release_units[$unit.id].changelog // empty' "$model")"
-: >"$work/release-notes.md"
-if [[ -n "$changelog" && -f "$changelog" ]]; then
+# Prints the changelog section of a release unit's version, without its heading.
+changelog_section() {
+  local version changelog
+  version="$(jq --raw-output '.version' <<<"$1")"
+  changelog="$(jq --raw-output --argjson unit "$1" '.release_units[$unit.id].changelog // empty' "$model")"
+  [[ -n "$changelog" && -f "$changelog" ]] || return 0
   awk -v version="$version" '
     /^## / {
       if (found) exit
@@ -95,7 +99,17 @@ if [[ -n "$changelog" && -f "$changelog" ]]; then
       if (heading == version) { found = 1; next }
     }
     found && (started || NF) { started = 1; print }
-  ' "$changelog" >"$work/release-notes.md"
+  ' "$changelog"
+}
+
+# The draft and announcement share these notes.
+if jq --exit-status 'index("github-release") != null' <<<"$targets" >/dev/null ||
+  [[ "$(jq length <<<"$units")" == 1 ]]; then
+  changelog_section "$staging_unit" >"$work/release-notes.md"
+else
+  while IFS= read -r unit; do
+    printf '## %s\n\n%s\n\n' "$(jq --raw-output '"\(.id) \(.version)"' <<<"$unit")" "$(changelog_section "$unit")"
+  done < <(jq --compact-output '.[]' <<<"$units") >"$work/release-notes.md"
 fi
 
 versions="$(jq --compact-output 'map({key: .id, value: .version}) | from_entries' <<<"$units")"

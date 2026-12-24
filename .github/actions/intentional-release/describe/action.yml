@@ -16,13 +16,13 @@ outputs:
     description: Each release unit's version, as a JSON object keyed by the unit's id.
     value: ${{ steps.describe.outputs.versions }}
   staging-tag:
-    description: The GitHub Release target unit's tag when carried, or the release's version tag when no GitHub Release will be published.
+    description: The tag of the release's GitHub Release, which is the GitHub Release target unit's tag when carried, or the release's version tag otherwise.
     value: ${{ steps.describe.outputs.staging-tag }}
   targets:
     description: The names of the publish targets the release carries, as JSON.
     value: ${{ steps.describe.outputs.targets }}
   notes:
-    description: A file holding the notes of the unit at the staging tag for the draft and announcement.
+    description: A file holding the notes for the draft and announcement, which are those of the GitHub Release target's unit when carried, or of every unit otherwise.
     value: ${{ steps.describe.outputs.notes }}
 runs:
   using: composite

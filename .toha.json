@@ -139,7 +139,7 @@
           "devcontainer-feature"
         ]
       },
-      "commit": "366379e2a4c42d490f442bc05253222404efabe3",
+      "commit": "f84eacd72057b782e3f53352927314f8c3261cf0",
       "context": {},
       "generated": "2026-12-22T23:24:49.616871393-08:00[America/Los_Angeles]",
       "parts": [],
@@ -195,12 +195,12 @@
           "origin": "toha"
         },
         ".github/actions/intentional-release/describe/action.yml": {
-          "blob": "aee55d543d8a4992a1340c2002f5c8903db964f7",
+          "blob": "09a6d0083a11c7bb62693a7f9d4c0d759d9b9eff",
           "mode": "100644",
           "origin": "toha"
         },
         ".github/actions/intentional-release/describe/describe.sh": {
-          "blob": "c6a44e0131bf01e781bea91e812f3dade0a78d4c",
+          "blob": "d3adea5cc9cc6c4f278ff59666d0877c3874a3be",
           "mode": "100644",
           "origin": "toha"
         },
@@ -279,6 +279,11 @@
           "mode": "100644",
           "origin": "toha"
         },
+        ".github/actions/intentional-release/staged/publish-notes.sh": {
+          "blob": "c01d4c9cf02b41174e6a34f31d88bb485cd83343",
+          "mode": "100644",
+          "origin": "toha"
+        },
         ".github/actions/intentional-release/standalone-refs.sh": {
           "blob": "345958c40c4bdc63c001a6ca89ce404b937630de",
           "mode": "100644",
@@ -335,7 +340,7 @@
           "origin": "toha"
         },
         ".github/workflows/release.yml": {
-          "blob": "ebcaeb9f29f21f748c2a6d0a1a702a724eb7f48d",
+          "blob": "3b977560e28a4b3ed37ab0158020c0d6e314fc61",
           "mode": "100644",
           "origin": "toha"
         },
@@ -352,8 +357,8 @@
       },
       "source": "gh:wyrd-company/intentional-release#templates/release-chain",
       "target": ".",
-      "template": "gh:wyrd-company/intentional-release@366379e2a4c42d490f442bc05253222404efabe3#templates/release-chain",
-      "template_version": "0.5.0"
+      "template": "gh:wyrd-company/intentional-release#templates/release-chain",
+      "template_version": "0.5.1"
     }
   ]
 }
