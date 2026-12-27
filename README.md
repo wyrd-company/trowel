@@ -1,86 +1,101 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/user/assets/icon-dark.svg">
-    <img src="docs/user/assets/icon-light.svg" alt="Trowel icon" width="160">
-  </picture>
-</p>
+[![CI](https://github.com/wyrd-company/trowel/actions/workflows/ci.yml/badge.svg)](https://github.com/wyrd-company/trowel/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/wyrd-company/trowel?filter=%5B0-9%5D*)](https://github.com/wyrd-company/trowel/releases) [![Documentation](https://img.shields.io/badge/docs-wyrd.foo-blue)](https://wyrd.foo/docs/trowel)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/user/assets/icon-dark.svg">
+  <img src="docs/user/assets/icon-light.svg" alt="Trowel icon" width="120">
+</picture>
 
 # Trowel
 
-A small Go service that bridges HTTP webhooks and NATS JetStream in both directions. Documentation lives at [wyrd.foo/docs/trowel](https://wyrd.foo/docs/trowel), published from [`docs/user/`](docs/user).
+Bidirectional NATS.io to webhook relay service
 
-- **Webhook → NATS**: accepts `POST` requests on configured paths, verifies them, optionally transforms headers and payload with JSONata, expands a subject template, and publishes to JetStream with a stream acknowledgement.
-- **NATS → HTTP or command**: consumes JetStream subjects with a durable consumer per destination, optionally transforms, then delivers to an HTTP endpoint (with optional signing) or to a child process. Failed deliveries retry per the consumer settings and dead-letter to a subject when attempts run out.
+Connect webhook producers to JetStream and deliver events to HTTP endpoints or commands with configuration.
 
-The first intended producer is GitHub webhooks, but nothing is GitHub-specific.
+![A signed webhook is published to JetStream and delivered to a command. The relay rejects a webhook with an invalid signature.](docs/user/assets/demo.gif)
 
-## Run
+## Features
 
-```sh
-cp config.example.yml config.yml     # edit paths, subjects, secrets
-export NATS_URL=nats://localhost:4222 GITHUB_WEBHOOK_SECRET=...
-go run ./cmd/trowel -config config.yml -validate
-go run ./cmd/trowel -config config.yml
-```
-
-With Docker Compose, which starts a JetStream-enabled NATS server alongside the relay:
-
-```sh
-GITHUB_WEBHOOK_SECRET=... docker compose up --build
-```
-
-Flags and environment:
-
-| Flag / variable | Purpose | Default |
-| --- | --- | --- |
-| `-config`, `TROWEL_CONFIG` | Path to the YAML config | `config.yml` |
-| `-validate` | Load and validate the config, then exit | |
-| `TROWEL_LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` |
-| `OTEL_*` | OpenTelemetry traces, metrics, and logs, such as `OTEL_EXPORTER_OTLP_ENDPOINT`. See [`docs/user/monitor-and-handle-dead-letters.md`](docs/user/monitor-and-handle-dead-letters.md). | nothing exported |
-
-Snippets in a `conf.d` directory beside the config, such as `/etc/trowel/conf.d`, add webhooks and relays without editing it; see [`docs/user/configure-snippets-and-reload.md`](docs/user/configure-snippets-and-reload.md). Trowel reloads the config when the file or a snippet changes and on `SIGHUP`, and keeps the running config when the new one fails. See [`docs/user/how-reload-and-snippets-work.md`](docs/user/how-reload-and-snippets-work.md).
-
-Endpoints: `/healthz` (process up), `/readyz` (startup/shutdown lifecycle flag: `200` after initial startup finishes, does not flip on rejected reloads or later NATS disconnects), plus every configured webhook path. Health is served on the same listener. See [`docs/user/reference/command-line-and-endpoints.md`](docs/user/reference/command-line-and-endpoints.md).
-
-Secrets can be inline, read from files, or read from OpenBao or Vault over https or a unix socket at startup and on reload. See [`docs/user/configure-secrets.md`](docs/user/configure-secrets.md), [`docs/user/reference/configuration-reference.md`](docs/user/reference/configuration-reference.md), and the annotated [`config.example.yml`](config.example.yml).
+- Verify incoming webhooks, reshape headers and payloads with JSONata, and acknowledge requests after JetStream confirms the publish.
+- Deliver JetStream messages to an HTTP endpoint or a command, with independent retries and dead-letter handling for each destination.
+- Reload configuration snippets and rotate secrets from files, OpenBao, or Vault while the service runs.
+- Follow a webhook through the relay with OpenTelemetry traces, metrics, and logs.
 
 ## Install
 
-- APT, RPM, and AUR (`trowel-bin`) packages from [repo.wyrd.foo](https://repo.wyrd.foo), with a systemd unit. See [`docs/user/install.md`](docs/user/install.md).
-- Container image `ghcr.io/wyrd-company/trowel`.
-- Release archives and checksums on [GitHub releases](https://github.com/wyrd-company/trowel/releases).
-- Devcontainer Feature `ghcr.io/wyrd-company/trowel-features/trowel`, which runs Trowel under s6-overlay. See [`docs/user/run-in-a-dev-container.md`](docs/user/run-in-a-dev-container.md). Its source is [`features/`](features).
+Trowel publishes Linux builds for amd64 and arm64. For registry setup and service configuration, see the [installation guide](https://wyrd.foo/docs/trowel/install).
 
-## Development
+### System packages
 
-Needs Go and [Task](https://taskfile.dev).
+After adding the [Wyrd package repository](https://repo.wyrd.foo) for your distribution, install with APT or DNF. On Arch Linux, use an AUR helper such as `paru`.
 
 ```sh
-task test      # go test ./...
-task check     # vet, format, build, GoReleaser, scripts, workflows, intentional, tests
-task build     # bin/trowel
-task validate CONFIG=config.yml
+sudo apt install trowel
 ```
 
-The end-to-end test starts an embedded NATS server. The OpenBao tests run a real `bao server -dev` and skip without one; set `TROWEL_BAO` to the binary or put `bao` on `PATH`. `task ci` fails when they skip.
+```sh
+sudo dnf install trowel
+```
 
-Feature tests need Docker and the [devcontainer CLI](https://github.com/devcontainers/cli): `task feature:test` and `task feature:runtime` install a binary built from the checkout. `task feature:root-isolation` checks that the service user cannot influence what the s6 service does as root. The Ansible Feature is not published yet, so `task feature:test` copies the Feature to `.tmp/feature-test` without `installsAfter` entries that do not resolve, and an `ansible-setup` fixture in `features/test/trowel/trowel-ansible-setup/` stands in for it.
+```sh
+paru -S trowel-bin
+```
 
-`task demo` records the documentation captures in `docs/user/assets/` (`demo.gif`, `reload.gif`, `secrets-rotation.gif`, `dlq-replay.gif`, `install-and-start.gif`, `devcontainer-service.gif`, and `validate-ready.png`) from the tapes under [`docs/demo/`](docs/demo) with vhs in Docker. `task docs:generate` regenerates `docs/user/reference/` and `docs/user/examples/config.example.yml`, and `task docs:check` checks generated drift, links, examples, and asset usage.
+### Container image
 
-## Releases
+```sh
+docker pull ghcr.io/wyrd-company/trowel:latest
+```
 
-Record a user-visible change with [Intentional](https://intentional.foo/) using `intentional add`. After CI succeeds on the default branch, [Intentional Release](https://intentional.foo/docs/release/release-chain/) applies pending intents, writes the changelog and version projections, and tags the release. The chain stages and smoke tests its assets before publishing.
+### Release archive
 
-A Trowel release publishes GoReleaser archives, DEB and RPM packages, and `checksums.txt` on GitHub. It also publishes the multi-platform image at `ghcr.io/wyrd-company/trowel`, the Dev Container Feature at `ghcr.io/wyrd-company/trowel-features/trowel`, and APT, RPM, and AUR (`trowel-bin`) packages through [repo.wyrd.foo](https://github.com/wyrd-company/repo.wyrd.foo). The docs hook publishes the release and `docs/user/` to wyrd.foo once all four targets are public.
+Pick a numeric Trowel code release tag from [GitHub Releases](https://github.com/wyrd-company/trowel/releases). The example uses `0.4.1`. Run these commands in an empty directory.
 
-Publishing uses these repository or organization secrets:
+```sh
+version=0.4.1
+archive="trowel_${version}_linux_$(uname -m).tar.gz"
+base="https://github.com/wyrd-company/trowel/releases/download/$version"
+curl --fail --location --remote-name "$base/$archive"
+curl --fail --location --remote-name "$base/checksums.txt"
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf "$archive" trowel config.example.yml
+sudo install -m 0755 trowel /usr/local/bin/trowel
+```
 
-- `REPO_WYRD_FOO_PUBLISHER_APP_ID`
-- `REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY`
-- `WYRD_TOOLS_DOCS_PUBLISHER_APP_ID`
-- `WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY`
+### Dev Container Feature
 
-Record docs-only changes as `trowel-docs` intents. The docs-only hook publishes those releases to wyrd.foo, and the code hook publishes the docs when both units release together.
+Add the Feature to your project's `devcontainer.json`. See [Run Trowel in a dev container](https://wyrd.foo/docs/trowel/run-in-a-dev-container) for the base image and setup.
 
-Retry failed jobs in the original Release run to reuse its staged assets and package handoff. Use [Publish docs](.github/workflows/publish-docs.yml) with a tag or commit as `ref` to publish documentation manually.
+```json
+{
+  "features": {
+    "ghcr.io/wyrd-company/trowel-features/trowel:0": {}
+  }
+}
+```
+
+```sh
+devcontainer up --workspace-folder .
+```
+
+## Prerequisites
+
+For standalone installations, Trowel needs a reachable NATS server with JetStream enabled and a stream covering the configured subjects. The example Docker Compose stack provisions both.
+
+## Quickstart
+
+Use Git, curl, and Docker with Compose to start Trowel with the example configuration and check that it is ready.
+
+```sh
+git clone https://github.com/wyrd-company/trowel.git
+cd trowel
+docker compose up --build --wait
+curl --fail --silent --show-error http://localhost:8080/readyz
+```
+
+The endpoint returns `ready`. Run `docker compose down` to stop the stack. Follow the [event-to-command tutorial](https://wyrd.foo/docs/trowel/event-to-command-tutorial) to send a signed webhook and see a command receive it.
+
+## Credits
+
+- [NATS JetStream](https://docs.nats.io/nats-concepts/jetstream) stores events and tracks delivery.
+- [JSONata](https://jsonata.org/) transforms messages through [jsonata-go](https://github.com/blues/jsonata-go).
+- [OpenTelemetry](https://opentelemetry.io/) provides tracing, metrics, and logs.
