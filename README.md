@@ -26,7 +26,7 @@ Trowel publishes Linux builds for amd64 and arm64. For registry setup and servic
 
 ### System packages
 
-After adding the [Wyrd package repository](https://repo.wyrd.foo) for your distribution, install with APT or DNF. On Arch Linux, use an AUR helper such as `paru`.
+Add the Wyrd package repository using the [APT setup instructions](https://wyrd.foo/docs/trowel/install/#install-with-apt) or [RPM setup instructions](https://wyrd.foo/docs/trowel/install/#install-with-rpm). On Arch Linux, use an AUR helper such as `paru`.
 
 ```sh
 sudo apt install trowel
@@ -63,10 +63,12 @@ sudo install -m 0755 trowel /usr/local/bin/trowel
 
 ### Dev Container Feature
 
-Add the Feature to your project's `devcontainer.json`. See [Run Trowel in a dev container](https://wyrd.foo/docs/trowel/run-in-a-dev-container) for the base image and setup.
+Add the Feature to your project's `devcontainer.json` with an s6-overlay 3 base image and `/init` as PID 1. See [Run Trowel in a dev container](https://wyrd.foo/docs/trowel/run-in-a-dev-container) for configuration and setup.
 
 ```json
 {
+  "image": "ghcr.io/wyrd-company/devcontainers/base:noble",
+  "overrideCommand": false,
   "features": {
     "ghcr.io/wyrd-company/trowel-features/trowel:0": {}
   }

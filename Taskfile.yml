@@ -87,20 +87,31 @@ tasks:
             exit 1
           fi
           subject=$(sed -n '1p' "$1")
-          if ! printf '%s\n' "$subject" | grep -Eq '^[[:alpha:]][[:alnum:]-]*(\([^()[:space:]]+\))?!?: [^[:space:]].*$'; then
+          if ! printf '%s\n' "$subject" | grep -Eq \
+            -e '^((fixup|squash|amend)! )?[[:alpha:]][[:alnum:]-]*(\([^()[:space:]]+\))?!?: [^[:space:]].*$' \
+            -e '^Merge (branch|branches|commit|commits|tag|tags|remote-tracking branch|pull request) .+$' \
+            -e '^Revert ".+"$'; then
             echo "Use a Conventional Commit subject, such as fix(relay): retry delivery." >&2
             exit 1
           fi
 
   test:
-    desc: Run all tests (OpenBao tests skip without bao)
+    desc: Run the full Go suite, including the OpenBao tests
+    preconditions:
+      - sh: command -v "${TROWEL_BAO:-bao}" >/dev/null
+        msg: Install OpenBao with task setup:openbao, or point TROWEL_BAO at the executable.
     cmds:
-      - go test ./...
+      - go test -count=1 ./...
+
+  test:one:
+    desc: Run one Go test with a package and -run pattern passed after --
+    cmds:
+      - go test -count=1 {{.CLI_ARGS}}
 
   test:ci:
-    desc: Run uncached tests and fail if the OpenBao tests were skipped
+    desc: Run the full Go suite for CI
     cmds:
-      - bash scripts/test-ci.sh
+      - task: test
 
   build:
     desc: Build the binary into bin/
@@ -117,7 +128,7 @@ tasks:
   scripts:check:
     desc: Check release automation scripts
     cmds:
-      - find scripts packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
+      - find packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
 
   feature:metadata:check:
     desc: Check the Feature installs after the Ansible and OpenBao Agent Features
@@ -154,7 +165,7 @@ tasks:
       - go run ./internal/docscheck
 
   check:
-    desc: Run every pull request check
+    desc: Run all checks in the CI workflow
     deps: [check:repository, check:container, check:feature]
 
   check:repository:
@@ -168,7 +179,7 @@ tasks:
       - feature:metadata:check
       - workflows:check
       - intentional:check
-      - test:ci
+      - test
 
   check:container:
     desc: Build the Compose image and verify Trowel becomes healthy

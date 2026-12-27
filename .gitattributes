@@ -5,10 +5,13 @@
 *.sh text eol=lf
 
 # Generated output and lockfiles are written by tools.
+.devcontainer/devcontainer-lock.json linguist-generated=true
 go.sum linguist-generated=true
+CHANGELOG.md linguist-generated=true
+docs/user/CHANGELOG.md linguist-generated=true
 docs/user/reference/*.md linguist-generated=true
 docs/user/examples/config.example.yml linguist-generated=true
-.intentional/release-model.json text eol=lf
+.intentional/release-model.json text eol=lf linguist-generated=true
 
 # Binary files are never diffed or converted.
 *.gif binary

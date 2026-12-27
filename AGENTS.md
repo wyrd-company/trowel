@@ -14,10 +14,10 @@ Trowel bridges HTTP webhooks and NATS JetStream. It accepts webhooks into JetStr
 
 ## Glossary
 
-- [Webhook](docs/terms/webhook.yml) — an incoming HTTP POST published to JetStream after verification.
+- [Webhook](docs/terms/webhook.yml) — an incoming HTTP POST that Trowel publishes to JetStream, with verification when configured.
 - [Relay](docs/terms/relay.yml) — a configured subscription that delivers messages to its destinations.
 - [Destination](docs/terms/destination.yml) — an HTTP endpoint or local command with its own durable consumer.
-- [Dead-letter subject](docs/terms/dead-letter-subject.yml) — where Trowel attempts to publish a message after delivery attempts run out.
+- [Dead-letter subject](docs/terms/dead-letter-subject.yml) — where Trowel attempts to publish messages after a permanent failure or when delivery attempts run out.
 - [Snippet](docs/terms/snippet.yml) — a YAML file that adds webhooks and relays to the main configuration.
 
 ## Orient
@@ -34,5 +34,5 @@ Trowel bridges HTTP webhooks and NATS JetStream. It accepts webhooks into JetStr
 └── .intentional/      # Release units and version projections
 ```
 
-- Run `task check` for all checks and `task docs:generate` to refresh generated reference pages and the published copy of the example. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, focused checks, and Trowel's release procedures.
-- Regenerate release history through Intentional. Change the release-chain workflows and actions by applying the template recorded in [.toha.json](.toha.json), which tracks the rendered files and their source.
+- Run `task check` for the CI workflow checks and `task docs:generate` to refresh generated reference pages and the published copy of the example. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, focused checks, and Trowel's release procedures.
+- The release workflow writes [CHANGELOG.md](CHANGELOG.md) and [docs/user/CHANGELOG.md](docs/user/CHANGELOG.md). Use the release procedures in [CONTRIBUTING.md](CONTRIBUTING.md) to record a change. Apply the release-chain template recorded in [.toha.json](.toha.json) when changing its rendered workflows and actions.
