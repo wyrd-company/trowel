@@ -72,9 +72,7 @@ Feature tests need Docker and the [devcontainer CLI](https://github.com/devconta
 
 Record a user-visible change with [Intentional](https://intentional.foo/) using `intentional add`. After CI succeeds on the default branch, [Intentional Release](https://intentional.foo/docs/release/release-chain/) applies pending intents, writes the changelog and version projections, and tags the release. The chain stages and smoke tests its assets before publishing.
 
-A Trowel release publishes GoReleaser archives, DEB and RPM packages, `checksums.txt`, and `release-manifest.json` on GitHub. It also publishes the multi-platform image at `ghcr.io/wyrd-company/trowel` and the Dev Container Feature at `ghcr.io/wyrd-company/trowel-features/trowel`. The package hook submits the build's retained manifest to [repo.wyrd.foo](https://github.com/wyrd-company/repo.wyrd.foo). The docs hook publishes the release and `docs/user/` to wyrd.foo once the three targets are public.
-
-`REPO_WYRD_FOO_PUBLISHER_COMMIT` in the [release build action](.github/actions/build-release/action.yml) pins the publisher contract and its Trowel allowlist entry. Update the build pin and the [submission action pin](.github/workflows/submit-package.yml) together when updating that contract.
+A Trowel release publishes GoReleaser archives, DEB and RPM packages, and `checksums.txt` on GitHub. It also publishes the multi-platform image at `ghcr.io/wyrd-company/trowel`, the Dev Container Feature at `ghcr.io/wyrd-company/trowel-features/trowel`, and APT, RPM, and AUR (`trowel-bin`) packages through [repo.wyrd.foo](https://github.com/wyrd-company/repo.wyrd.foo). The docs hook publishes the release and `docs/user/` to wyrd.foo once all four targets are public.
 
 Publishing uses these repository or organization secrets:
 

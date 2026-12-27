@@ -24,8 +24,6 @@ runs:
       run: |
         set -euo pipefail
         test "$TARGET" = linux
-        scripts/verify-release-handoff.py --manifest "$FILES_DIRECTORY/release-manifest.json" \
-          --commit "$(git rev-parse HEAD)" --expected-version "$VERSION"
         scratch="$(mktemp -d)"
         trap 'rm -rf "$scratch"' EXIT
         (cd "$FILES_DIRECTORY" && sha256sum --check --strict checksums.txt)
