@@ -24,8 +24,8 @@ import (
 
 const rootToken = "sample-root-token"
 
-// devServer is a real `bao server -dev -dev-tls` process. Tests skip when
-// no bao binary is available; CI sets TROWEL_BAO so they always run there.
+// devServer is a real `bao server -dev -dev-tls` process. The full suite
+// entry point, task test, requires the bao executable before starting.
 type devServer struct {
 	addr   string
 	caFile string

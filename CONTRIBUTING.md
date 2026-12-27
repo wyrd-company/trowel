@@ -6,7 +6,7 @@ Open a [GitHub issue](https://github.com/wyrd-company/trowel/issues). For a bug,
 
 ## Setting up
 
-Open the repository in its dev container. On Linux outside the container, install the Go version in [go.mod](go.mod), [Task](https://taskfile.dev/), [uv](https://docs.astral.sh/uv/), Node.js with npm, Docker with Compose, and jq. Then run:
+Open the repository in its dev container. On Linux outside the container, install the Go version in [go.mod](go.mod), [Task](https://taskfile.dev/), [uv](https://docs.astral.sh/uv/), Node.js with npm, Docker with Compose, jq, and ShellCheck. Then run:
 
 ```sh
 task setup
@@ -48,7 +48,13 @@ After changing CLI output, configuration fields or the Dev Container Feature, ru
 
 ## Releases
 
-Record user-visible changes with `intentional add`. Use the `trowel` unit for code and the `trowel-docs` unit for published documentation-only changes. After CI passes on `main`, Trowel uses the direct release route to apply pending intents and publish without a separate release approval. A pull request that adds an intent can therefore start publication when it merges. See the [Intentional release chain](https://intentional.foo/docs/release/release-chain/) for how releases are cut, staged, tested, and retried.
+Record user-visible changes with `task intent:add`. Use the `trowel` release unit for code and `trowel-docs` for published documentation-only changes. For example:
+
+```sh
+task intent:add -- --release-unit trowel:patch --message 'Describe the user-visible change.'
+```
+
+After CI passes on `main`, Trowel uses the direct release route to apply pending intents and publish without a separate release approval. A pull request that adds an intent can therefore start publication when it merges. See the [Intentional release chain](https://intentional.foo/docs/release/release-chain/) for how releases are cut, staged, tested, and retried.
 
 The `trowel` unit publishes GoReleaser archives, DEB and RPM packages, and `checksums.txt` on GitHub. It also publishes the multi-platform image at `ghcr.io/wyrd-company/trowel`, the Feature at `ghcr.io/wyrd-company/trowel-features/trowel`, and APT, RPM, and AUR (`trowel-bin`) packages through the [Wyrd package repository](https://github.com/wyrd-company/repo.wyrd.foo). The code docs hook publishes to wyrd.foo after all four targets are public. The docs-only hook publishes on a `trowel-docs` release. When both units release together, the code hook publishes the docs. For manual docs publication, use [Publish docs](.github/workflows/publish-docs.yml) and give the tag or commit as `ref`.
 

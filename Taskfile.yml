@@ -89,8 +89,8 @@ tasks:
           subject=$(sed -n '1p' "$1")
           if ! printf '%s\n' "$subject" | grep -Eq \
             -e '^((fixup|squash|amend)! )?[[:alpha:]][[:alnum:]-]*(\([^()[:space:]]+\))?!?: [^[:space:]].*$' \
-            -e '^Merge (branch|branches|commit|commits|tag|tags|remote-tracking branch|pull request) .+$' \
-            -e '^Revert ".+"$'; then
+            -e '^Merge (branch|branches|commit|commits|tag|tags|remote-tracking branch(es)?|pull request) .+$' \
+            -e '^(Revert|Reapply) ".+"$'; then
             echo "Use a Conventional Commit subject, such as fix(relay): retry delivery." >&2
             exit 1
           fi
@@ -106,7 +106,7 @@ tasks:
   test:one:
     desc: Run one Go test with a package and -run pattern passed after --
     cmds:
-      - go test -count=1 {{.CLI_ARGS}}
+      - go test -count=1 -v {{.CLI_ARGS}}
 
   test:ci:
     desc: Run the full Go suite for CI
@@ -140,6 +140,11 @@ tasks:
     desc: Validate GitHub Actions workflows
     cmds:
       - '{{.ACTIONLINT}}'
+
+  intent:add:
+    desc: Record a release intent using the arguments passed after --
+    cmds:
+      - intentional add {{.CLI_ARGS}}
 
   intentional:check:
     desc: Validate intentional config and pending intents
