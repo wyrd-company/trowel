@@ -1,5 +1,7 @@
 version: "3"
 
+# CI, hooks and contributor documentation use the tasks defined here.
+
 vars:
   VERSION: '{{.VERSION | default "dev"}}'
   IMAGE: ghcr.io/wyrd-company/trowel
@@ -8,17 +10,53 @@ vars:
   ACTIONLINT: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   FEATURE_BASE_IMAGE: ghcr.io/wyrd-company/devcontainers/base:noble
   FEATURE_STAGE: .tmp/feature-test
+  RUMDL: uvx --from rumdl==0.4.4 rumdl
+  RYL: uvx --from ryl==0.31.0 ryl
+  OPENBAO_VERSION: 2.7.1
 
 tasks:
   default:
     desc: List available tasks
     cmds:
       - task --list
+    silent: true
+
+  setup:
+    desc: Install the development check tools
+    cmds:
+      - go install github.com/evilmartians/lefthook/v2@v2.3.3
+      - npm install --global --prefix "$HOME/.local" --ignore-scripts @devcontainers/cli@0.89.0 @wyrd-company/intentional@0.6.4
+      - node "$HOME/.local/lib/node_modules/@wyrd-company/intentional/install.js"
+      - task: setup:openbao
+
+  setup:openbao:
+    desc: Install the pinned Linux OpenBao binary in ~/.local/bin
+    cmds:
+      - |
+          set -eu
+          archive="openbao_{{.OPENBAO_VERSION}}_linux_$(go env GOHOSTARCH).tar.gz"
+          url="https://github.com/openbao/openbao/releases/download/v{{.OPENBAO_VERSION}}"
+          temp_dir=$(mktemp -d)
+          trap 'rm -rf "$temp_dir"' EXIT
+          cd "$temp_dir"
+          curl --fail --silent --show-error --location --remote-name "$url/$archive"
+          curl --fail --silent --show-error --location --remote-name "$url/checksums.txt"
+          grep "  $archive\$" checksums.txt | sha256sum --check --strict
+          tar -xzf "$archive" bao
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 bao "$HOME/.local/bin/bao"
+
+  hooks:install:
+    desc: Install Lefthook hooks
+    cmds:
+      - lefthook install
 
   format:
-    desc: Format Go sources
+    desc: Format Go, Markdown, and YAML
     cmds:
       - gofmt -w .
+      - '{{.RYL}} format .'
+      - '{{.RUMDL}} fmt .'
 
   format:check:
     desc: Fail when Go sources are not formatted
@@ -31,8 +69,28 @@ tasks:
       - go vet ./...
 
   lint:
-    desc: Vet and check formatting
+    desc: Check Go, Markdown, and YAML without changing files
     deps: [vet, format:check]
+    cmds:
+      - '{{.RUMDL}} check .'
+      - '{{.RYL}} check .'
+      - '{{.RYL}} format --check .'
+
+  lint:commit-msg:
+    desc: Check a Conventional Commit message file
+    # Lefthook passes the message path as the first argument after --.
+    cmds:
+      - |
+          set -- {{.CLI_ARGS}}
+          if [ "$#" -ne 1 ]; then
+            echo "Usage: task lint:commit-msg -- <message-file>" >&2
+            exit 1
+          fi
+          subject=$(sed -n '1p' "$1")
+          if ! printf '%s\n' "$subject" | grep -Eq '^[[:alpha:]][[:alnum:]-]*(\([^()[:space:]]+\))?!?: [^[:space:]].*$'; then
+            echo "Use a Conventional Commit subject, such as fix(relay): retry delivery." >&2
+            exit 1
+          fi
 
   test:
     desc: Run all tests (OpenBao tests skip without bao)
@@ -96,10 +154,13 @@ tasks:
       - go run ./internal/docscheck
 
   check:
-    desc: Run all repository checks
+    desc: Run every pull request check
+    deps: [check:repository, check:container, check:feature]
+
+  check:repository:
+    desc: Check source, docs, workflows, release configuration, and Go tests
     deps:
-      - vet
-      - format:check
+      - lint
       - build
       - docs:check
       - release:check
@@ -107,14 +168,37 @@ tasks:
       - feature:metadata:check
       - workflows:check
       - intentional:check
-      - task: '{{default "test" .TEST_TASK}}'
+      - test:ci
+
+  check:container:
+    desc: Build the Compose image and verify Trowel becomes healthy
+    cmds:
+      - |
+          set -eu
+          compose() {
+            docker compose --project-name "trowel-check-$$" \
+              --file docker-compose.yml --file .config/compose.check.yml "$@"
+          }
+          trap 'compose down --volumes --rmi local' EXIT
+          if ! compose up --build --wait --wait-timeout 90; then
+            compose logs --no-color
+            exit 1
+          fi
+          container_id=$(compose ps -q trowel)
+          compose ps trowel
+          test "$(docker inspect --format '{{"{{"}}.State.Health.Status{{"}}"}}' "$container_id")" = healthy
+
+  check:feature:
+    desc: Run the Dev Container Feature checks
+    cmds:
+      - task: feature:test
+      - task: feature:runtime
+      - task: feature:root-isolation
 
   ci:
-    desc: Run all checks and require the OpenBao tests to execute
+    desc: Run the repository checks with OpenBao tests required
     cmds:
-      - task: check
-        vars:
-          TEST_TASK: test:ci
+      - task: check:repository
 
   release:check:
     desc: Validate the GoReleaser configuration
@@ -178,6 +262,19 @@ tasks:
     desc: Build the container image
     cmds:
       - docker build --build-arg VERSION={{.VERSION}} -t {{.IMAGE}}:{{.VERSION}} .
+
+  dev:
+    desc: Run NATS and rebuild Trowel when source or build inputs change
+    watch: true
+    sources:
+      - cmd/**/*.go
+      - internal/**/*.go
+      - go.mod
+      - go.sum
+      - Dockerfile
+      - docker-compose.yml
+    cmds:
+      - docker compose up --build --wait
 
   up:
     desc: Start NATS and the relay with docker compose

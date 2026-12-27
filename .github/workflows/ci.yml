@@ -12,8 +12,6 @@ jobs:
   check:
     name: Repository checks
     runs-on: ubuntu-latest
-    env:
-      OPENBAO_VERSION: 2.7.1
     steps:
       - name: Check out source with release tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -34,24 +32,14 @@ jobs:
           set -euo pipefail
           go install github.com/go-task/task/v3/cmd/task@v3.52.0
 
-      - name: Install OpenBao
-        shell: bash
+      - name: Install check tools
         run: |
-          set -euo pipefail
-          directory="$RUNNER_TEMP/openbao"
-          mkdir -p "$directory"
-          cd "$directory"
-          archive="openbao_${OPENBAO_VERSION}_linux_amd64.tar.gz"
-          base="https://github.com/openbao/openbao/releases/download/v${OPENBAO_VERSION}"
-          curl --fail --location --output "$archive" "$base/$archive"
-          curl --fail --location --output checksums.txt "$base/checksums.txt"
-          grep "  $archive\$" checksums.txt | sha256sum --check --strict
-          tar -xzf "$archive" bao
-          "$directory/bao" version
-          echo "TROWEL_BAO=$directory/bao" >> "$GITHUB_ENV"
+          pipx install uv==0.13.12
+          task setup:openbao
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Validate repository
-        run: task ci
+        run: task check:repository
 
   container:
     name: Container image health
@@ -61,16 +49,17 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Build the image and verify Trowel becomes healthy
-        run: |
-          docker compose up --build --wait --wait-timeout 90
-          container_id=$(docker compose ps -q trowel)
-          docker compose ps trowel
-          test "$(docker inspect --format '{{.State.Health.Status}}' "$container_id")" = healthy
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version-file: go.mod
+          cache: false
 
-      - name: Show container logs on failure
-        if: failure()
-        run: docker compose logs --no-color
+      - name: Install Task
+        run: go install github.com/go-task/task/v3/cmd/task@v3.52.0
+
+      - name: Build the image and verify Trowel becomes healthy
+        run: task check:container
 
   feature:
     name: Devcontainer Feature
@@ -96,13 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           go install github.com/go-task/task/v3/cmd/task@v3.52.0
-          npm install --global @devcontainers/cli@0.89.0
+          npm install --global --ignore-scripts @devcontainers/cli@0.89.0
 
       - name: Test the Feature
-        run: task feature:test
-
-      - name: Test the Feature under s6-overlay
-        run: task feature:runtime
-
-      - name: Test that the service user cannot influence root
-        run: task feature:root-isolation
+        run: task check:feature

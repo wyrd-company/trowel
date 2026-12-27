@@ -1,1 +1,16 @@
+# Store text with LF line endings in the repository.
+* text=auto
+
+# Scripts keep LF on every platform, or they fail to run.
+*.sh text eol=lf
+
+# Generated output and lockfiles are written by tools.
+go.sum linguist-generated=true
+docs/user/reference/*.md linguist-generated=true
+docs/user/examples/config.example.yml linguist-generated=true
 .intentional/release-model.json text eol=lf
+
+# Binary files are never diffed or converted.
+*.gif binary
+*.ico binary
+*.png binary
