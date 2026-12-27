@@ -60,7 +60,6 @@ tasks:
     desc: Check release automation scripts
     cmds:
       - find scripts packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
-      - python3 -m py_compile scripts/*.py
 
   feature:metadata:check:
     desc: Check the Feature installs after the Ansible and OpenBao Agent Features

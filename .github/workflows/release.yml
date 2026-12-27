@@ -107,8 +107,22 @@ jobs:
       step: "smoked:devcontainer-feature"
       staged: ${{ needs.build.outputs.staged }}
 
+  smoke-linux-packages:
+    needs: [claim, build]
+    if: >-
+      !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
+      fromJSON(inputs.plan).targets['linux-packages'].kind == 'linux-packages'
+    permissions:
+      contents: write # GitHub lists draft releases only to callers with push access.
+      packages: read # pulls candidate artifacts from GHCR for smoke testing.
+    uses: ./.github/workflows/smoke.yml
+    with:
+      release: ${{ inputs.release }}
+      step: "smoked:linux-packages"
+      staged: ${{ needs.build.outputs.staged }}
+
   publish-github-release:
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
       fromJSON(inputs.plan).targets['github-release'].kind == 'github-release'
@@ -120,7 +134,7 @@ jobs:
       staged: ${{ needs.build.outputs.staged }}
 
   publish-ghcr:
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
       fromJSON(inputs.plan).targets['ghcr'].kind == 'ghcr'
@@ -133,7 +147,7 @@ jobs:
       staged: ${{ needs.build.outputs.staged }}
 
   publish-devcontainer-feature:
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, publish-github-release]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages, publish-github-release]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
       fromJSON(inputs.plan).targets['devcontainer-feature'].kind == 'devcontainer-feature'
@@ -145,22 +159,23 @@ jobs:
       release: ${{ inputs.release }}
       staged: ${{ needs.build.outputs.staged }}
 
-  hook-submit-package:
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, publish-github-release]
+  publish-linux-packages:
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages, publish-github-release]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
-      fromJSON(inputs.plan).hooks['submit-package'].release_unit == 'trowel'
+      fromJSON(inputs.plan).targets['linux-packages'].kind == 'linux-packages'
     permissions:
       contents: read
-    uses: ./.github/workflows/submit-package.yml
+    uses: ./.github/workflows/publish-linux-packages.yml
     with:
-      "tag": ${{ fromJSON(needs.claim.outputs.tags)['trowel'] }}
+      release: ${{ inputs.release }}
+      staged: ${{ needs.build.outputs.staged }}
     secrets:
       REPO_WYRD_FOO_PUBLISHER_APP_ID: ${{ secrets.REPO_WYRD_FOO_PUBLISHER_APP_ID }}
       REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY: ${{ secrets.REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY }}
 
   hook-code-docs:
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, publish-github-release, publish-ghcr, publish-devcontainer-feature]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages, publish-github-release, publish-ghcr, publish-devcontainer-feature, publish-linux-packages]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
       fromJSON(inputs.plan).hooks['code-docs'].release_unit == 'trowel'
@@ -175,7 +190,7 @@ jobs:
       WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY }}
 
   hook-docs-only:
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
       fromJSON(inputs.plan).hooks['docs-only'].release_unit == 'trowel-docs'
@@ -190,13 +205,13 @@ jobs:
 
   publish-notes:
     name: Publish the GitHub Release
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, publish-github-release, publish-ghcr, publish-devcontainer-feature, hook-submit-package, hook-code-docs, hook-docs-only]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages, publish-github-release, publish-ghcr, publish-devcontainer-feature, publish-linux-packages, hook-code-docs, hook-docs-only]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success' &&
       !fromJSON(inputs.plan).targets['github-release']
     runs-on: ubuntu-latest
     permissions:
-      contents: write # deletes the staged files from the draft GitHub Release and makes it public
+      contents: write # publishes the GitHub Release and removes staged files by default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,7 +226,7 @@ jobs:
 
   end:
     name: End the release
-    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, publish-github-release, publish-ghcr, publish-devcontainer-feature, hook-submit-package, hook-code-docs, hook-docs-only, publish-notes]
+    needs: [claim, build, smoke-github-release, smoke-ghcr, smoke-devcontainer-feature, smoke-linux-packages, publish-github-release, publish-ghcr, publish-devcontainer-feature, publish-linux-packages, hook-code-docs, hook-docs-only, publish-notes]
     if: >-
       !failure() && !cancelled() && needs.claim.outputs.claimed == 'true' && needs.build.result == 'success'
     runs-on: ubuntu-latest

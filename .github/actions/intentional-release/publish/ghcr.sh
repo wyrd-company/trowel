@@ -25,6 +25,7 @@ if [[ ! -f "$image_json" ]]; then
   exit 1
 fi
 
+plan_unit="$(jq -er '.targets.ghcr.release_unit' "$plan")"
 plan_image="$(jq -er '.targets.ghcr.consumer_path.image' "$plan")"
 expected_image="ghcr.io/$plan_image"
 image="$(jq -er '.image' "$image_json")"
@@ -46,14 +47,6 @@ if [[ ! "$version_tag" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0
 fi
 
 tags=("$version_tag")
-if [[ "$floating_tags" == true && "$version_tag" != *-* ]]; then
-  IFS=. read -r major minor _ <<<"$version_tag"
-  tags+=("${major}.${minor}")
-  if ((major >= 1)); then
-    tags+=("${major}")
-  fi
-  tags+=("latest")
-fi
 
 manifest="$(mktemp)"
 inspect_err="$(mktemp)"
@@ -101,6 +94,11 @@ inspect_with_retry() {
   done
 }
 
+  candidates_output=""
+  if [[ "$floating_tags" == true && "$version_tag" != *-* ]]; then
+    candidates_output="$(bash "$(dirname "${BASH_SOURCE[0]}")/newer-release.sh" candidates "$plan_unit" "$version_tag")"
+  fi
+
 # Refuse to overwrite an existing exact version tag with a different digest.
 # Proceed to write only after the registry confirms absence (or skip if it
 # already resolves to the staged digest). Fail closed on unresolved lookup
@@ -119,6 +117,64 @@ elif ((status == 2)); then
   docker buildx imagetools create --prefer-index=false --tag "$version_ref" "${image}@${digest}"
 else
   exit 1
+fi
+
+if [[ "$floating_tags" == true && "$version_tag" != *-* ]]; then
+  IFS=. read -r major minor _ <<<"$version_tag"
+  newer_minor=""
+  newer_major=""
+  newer_stable=""
+  mapfile -t candidates <<<"$candidates_output"
+  for cand in "${candidates[@]}"; do
+    [[ -n "$cand" ]] || continue
+    IFS=. read -r cand_major cand_minor _ <<<"$cand"
+    need_check=false
+    if [[ -z "$newer_stable" ]]; then
+      need_check=true
+    elif ((major >= 1)) && [[ -z "$newer_major" && "$cand_major" == "$major" ]]; then
+      need_check=true
+    elif [[ -z "$newer_minor" && "$cand_major" == "$major" && "$cand_minor" == "$minor" ]]; then
+      need_check=true
+    fi
+    if [[ "$need_check" != true ]]; then
+      continue
+    fi
+    cand_status=0
+    inspect_with_retry "${image}:${cand}" >/dev/null || cand_status=$?
+    if ((cand_status == 0)); then
+      if [[ -z "$newer_stable" ]]; then
+        newer_stable="$cand"
+      fi
+      if [[ "$cand_major" == "$major" && -z "$newer_major" ]]; then
+        newer_major="$cand"
+      fi
+      if [[ "$cand_major" == "$major" && "$cand_minor" == "$minor" && -z "$newer_minor" ]]; then
+        newer_minor="$cand"
+      fi
+      if [[ -n "$newer_minor" && -n "$newer_stable" ]] && ((major < 1 || ${#newer_major} > 0)); then
+        break
+      fi
+    elif ((cand_status != 2)); then
+      exit 1
+    fi
+  done
+  if [[ -n "$newer_minor" ]]; then
+    echo "::notice::Skipping floating tag ${image}:${major}.${minor} for ${version_tag}: newer published release ${newer_minor} exists on GHCR."
+  else
+    tags+=("${major}.${minor}")
+  fi
+  if ((major >= 1)); then
+    if [[ -n "$newer_major" ]]; then
+      echo "::notice::Skipping floating tag ${image}:${major} for ${version_tag}: newer published release ${newer_major} exists on GHCR."
+    else
+      tags+=("${major}")
+    fi
+  fi
+  if [[ -n "$newer_stable" ]]; then
+    echo "::notice::Skipping floating tag ${image}:latest for ${version_tag}: newer published release ${newer_stable} exists on GHCR."
+  else
+    tags+=("latest")
+  fi
 fi
 
 for tag in "${tags[@]:1}"; do

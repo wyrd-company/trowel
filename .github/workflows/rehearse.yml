@@ -8,6 +8,8 @@
 # repository or to a runner image that breaks a build or its smoke test fails
 # here first. It reports to no one and needs no token beyond reading the
 # repository.
+# It installs the Linux packages on clean systems too, unless the version is a
+# prerelease, which publishes none.
 name: Release rehearsal
 
 on:
@@ -41,6 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      linux-matrix: ${{ steps.linux.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +61,18 @@ jobs:
           version="$(bash .github/actions/intentional-release/builds/version.sh "$UNIT")"
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "Rehearsing $UNIT $version."
+      - id: linux
+        name: Read the Linux packages plan
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # release-targets.jq leaves this target out of a prerelease, so
+          # its packages are not tested as a release's.
+          if [[ "${VERSION%%+*}" == *-* ]]; then
+            echo "$VERSION is a prerelease, which publishes no Linux packages."
+          else
+            bash .github/actions/intentional-release/linux-packages/plan.sh
+          fi
 
   build:
     name: Build ${{ matrix.name }}
@@ -137,3 +152,27 @@ jobs:
           target: ${{ matrix.target }}
           version: ${{ needs.version.outputs.version }}
           files-directory: ${{ runner.temp }}/staged/github-release
+
+  linux-install:
+    name: Install staged Linux packages (${{ matrix.format }}, ${{ matrix.architecture }})
+    needs: [version, collect]
+    if: needs.version.outputs.linux-matrix != ''
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.version.outputs.linux-matrix) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-staged-files
+          path: ${{ runner.temp }}/staged
+      - name: Install staged packages
+        env:
+          FORMAT: ${{ matrix.format }}
+          ARCHITECTURE: ${{ matrix.architecture }}
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMANDS: "[\"trowel set -o pipefail; trowel -validate -config \\u003c(printf \\u0027nats:\\\\n  url: nats://127.0.0.1:4222\\\\nwebhooks:\\\\n  - path: /smoke\\\\n    subject: smoke.event\\\\n    verify:\\\\n      static:\\\\n        header: X-Smoke\\\\n        secret: smoke\\\\n\\u0027) 2\\u003e\\u00261 | grep -F \\u0027\\\"version\\\":\\\"\\u0027\\\"$VERSION\\\"\\u0027\\\"\\u0027 \\u003e/dev/null\"]"
+        run: bash .github/actions/intentional-release/linux-packages/install.sh clean "$FORMAT" "$ARCHITECTURE" "$VERSION" "$RUNNER_TEMP/staged/github-release" "$COMMANDS"

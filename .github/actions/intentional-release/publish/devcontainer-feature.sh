@@ -26,6 +26,7 @@ if [[ ! -f "$descriptor" ]]; then
   exit 1
 fi
 
+plan_unit="$(jq -er '.targets["devcontainer-feature"].release_unit' "$plan")"
 collection="ghcr.io/$(jq -er '.targets["devcontainer-feature"].consumer_path.namespace' "$plan")"
 feature="$collection/$(jq -er '.targets["devcontainer-feature"].consumer_path.feature_id' "$plan")"
 staged_feature="$(jq -er '.feature' "$descriptor")"
@@ -54,17 +55,6 @@ fi
 # the exact version first.
 refs=("$feature:$version_tag")
 digests=("$digest")
-if [[ "$floating_tags" == true && "$version_tag" != *-* ]]; then
-  IFS=. read -r major minor _ <<<"$version_tag"
-  refs+=("$feature:$major.$minor")
-  digests+=("$digest")
-  if ((major >= 1)); then
-    refs+=("$feature:$major")
-    digests+=("$digest")
-  fi
-  refs+=("$feature:latest" "$collection:latest")
-  digests+=("$digest" "$collection_digest")
-fi
 
 manifest="$(mktemp)"
 inspect_err="$(mktemp)"
@@ -111,11 +101,94 @@ inspect_with_retry() {
   done
 }
 
-# Write a tag only after the registry confirms that it is absent or, for a
-# floating tag, that it points elsewhere. An exact version tag that already
-# points to a different digest is refused before any tag is written, and an
-# unresolved lookup error fails closed.
+candidates_output=""
+if [[ "$floating_tags" == true && "$version_tag" != *-* ]]; then
+  candidates_output="$(bash "$(dirname "${BASH_SOURCE[0]}")/newer-release.sh" candidates "$plan_unit" "$version_tag")"
+fi
+
+# Publish or verify the exact version tag first; it is safe even if newer
+# releases exist, and fails closed if already published at a different digest.
+version_ref="${refs[0]}"
+status=0
+existing="$(inspect_with_retry "$version_ref")" || status=$?
+if ((status == 0)); then
+  if [[ "$existing" != "$digest" ]]; then
+    echo "::error::${version_ref} is already published at ${existing}, not ${digest}."
+    exit 1
+  fi
+  echo "${version_ref} is already published at ${digest}."
+elif ((status == 2)); then
+  echo "Tagging ${version_ref} -> ${digest}"
+  docker buildx imagetools create --prefer-index=false --tag "$version_ref" "${feature}@${digest}"
+else
+  exit 1
+fi
+
+if [[ "$floating_tags" == true && "$version_tag" != *-* ]]; then
+  IFS=. read -r major minor _ <<<"$version_tag"
+  newer_minor=""
+  newer_major=""
+  newer_stable=""
+  mapfile -t candidates <<<"$candidates_output"
+  for cand in "${candidates[@]}"; do
+    [[ -n "$cand" ]] || continue
+    IFS=. read -r cand_major cand_minor _ <<<"$cand"
+    need_check=false
+    if [[ -z "$newer_stable" ]]; then
+      need_check=true
+    elif ((major >= 1)) && [[ -z "$newer_major" && "$cand_major" == "$major" ]]; then
+      need_check=true
+    elif [[ -z "$newer_minor" && "$cand_major" == "$major" && "$cand_minor" == "$minor" ]]; then
+      need_check=true
+    fi
+    if [[ "$need_check" != true ]]; then
+      continue
+    fi
+    cand_status=0
+    inspect_with_retry "${feature}:${cand}" >/dev/null || cand_status=$?
+    if ((cand_status == 0)); then
+      if [[ -z "$newer_stable" ]]; then
+        newer_stable="$cand"
+      fi
+      if [[ "$cand_major" == "$major" && -z "$newer_major" ]]; then
+        newer_major="$cand"
+      fi
+      if [[ "$cand_major" == "$major" && "$cand_minor" == "$minor" && -z "$newer_minor" ]]; then
+        newer_minor="$cand"
+      fi
+      if [[ -n "$newer_minor" && -n "$newer_stable" ]] && ((major < 1 || ${#newer_major} > 0)); then
+        break
+      fi
+    elif ((cand_status != 2)); then
+      exit 1
+    fi
+  done
+  if [[ -n "$newer_minor" ]]; then
+    echo "::notice::Skipping floating tag ${feature}:${major}.${minor} for ${version_tag}: newer published release ${newer_minor} exists on GHCR."
+  else
+    refs+=("$feature:$major.$minor")
+    digests+=("$digest")
+  fi
+  if ((major >= 1)); then
+    if [[ -n "$newer_major" ]]; then
+      echo "::notice::Skipping floating tag ${feature}:${major} for ${version_tag}: newer published release ${newer_major} exists on GHCR."
+    else
+      refs+=("$feature:$major")
+      digests+=("$digest")
+    fi
+  fi
+  if [[ -n "$newer_stable" ]]; then
+    echo "::notice::Skipping floating tags ${feature}:latest and ${collection}:latest for ${version_tag}: newer published release ${newer_stable} exists on GHCR."
+  else
+    refs+=("$feature:latest" "$collection:latest")
+    digests+=("$digest" "$collection_digest")
+  fi
+fi
+
+# Write each selected floating tag only after the registry confirms that it is
+# absent or points elsewhere. An unresolved lookup error fails closed.
 for index in "${!refs[@]}"; do
+  ((index == 0)) && continue
   ref="${refs[$index]}"
   expected="${digests[$index]}"
   status=0
@@ -123,9 +196,6 @@ for index in "${!refs[@]}"; do
   if ((status == 0)) && [[ "$existing" == "$expected" ]]; then
     echo "${ref} is already published at ${expected}."
     continue
-  elif ((status == 0 && index == 0)); then
-    echo "::error::${ref} is already published at ${existing}, not ${expected}."
-    exit 1
   elif ((status != 0 && status != 2)); then
     exit 1
   fi

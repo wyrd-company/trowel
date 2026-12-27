@@ -26,22 +26,41 @@
         "namespace": "wyrd-company/trowel-features",
         "registry": "ghcr.io"
       }
-    }
-  },
-  "hooks": {
-    "submit-package": {
+    },
+    "linux-packages": {
+      "kind": "linux-packages",
       "release_unit": "trowel",
       "follows": [
         "github-release"
       ],
-      "tag_input": "tag"
-    },
+      "consumer_path": {
+        "packages": ["trowel"],
+        "architectures": ["amd64","arm64"],
+        "apt": {
+          "component": "main",
+          "key": "https://repo.wyrd.foo/pubkey.asc",
+          "suite": "stable",
+          "url": "https://repo.wyrd.foo/apt"
+        },
+        "rpm": {
+          "repository_file": "https://repo.wyrd.foo/wyrd.repo"
+        },
+        "aur": {
+          "packages": [
+            "trowel-bin"
+          ]
+        }
+      }
+    }
+  },
+  "hooks": {
     "code-docs": {
       "release_unit": "trowel",
       "follows": [
         "github-release",
         "ghcr",
-        "devcontainer-feature"
+        "devcontainer-feature",
+        "linux-packages"
       ],
       "tag_input": "ref"
     },
@@ -57,10 +76,11 @@
     "smoked:github-release": "smoke.yml",
     "smoked:ghcr": "smoke.yml",
     "smoked:devcontainer-feature": "smoke.yml",
+    "smoked:linux-packages": "smoke.yml",
     "published:github-release": "publish-github-release.yml",
     "published:ghcr": "publish-ghcr.yml",
     "published:devcontainer-feature": "publish-devcontainer-feature.yml",
-    "ran:submit-package": "submit-package.yml",
+    "published:linux-packages": "publish-linux-packages.yml",
     "ran:code-docs": "publish-code-release.yml",
     "ran:docs-only": "publish-docs.yml"
   }
