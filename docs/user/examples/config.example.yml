@@ -56,8 +56,8 @@ webhooks:
     # Go canonicalizes HTTP header names (e.g. X-Github-Event) and JSONata lookup is case-sensitive.
     # Header names with '-' need backticks: headers.`X-Github-Event`
     transform:
-      # headers: '{"X-GitHub-Event": headers.`X-Github-Event`, "X-Repo": payload.repository.full_name}'
-      # payload: '{"repo": payload.repository.full_name, "ref": payload.ref, "sender": payload.sender.login}'
+    #   headers: '{"X-GitHub-Event": headers.`X-Github-Event`, "X-Repo": payload.repository.full_name}'
+    #   payload: '{"repo": payload.repository.full_name, "ref": payload.ref, "sender": payload.sender.login}'
 
 # NATS -> HTTP or command. One durable consumer per destination, named
 # relay-<name>-<destination>, so each destination retries independently.
@@ -66,12 +66,12 @@ subjects:
     # stream: EVENTS            # optional; resolved from the subject when omitted
     subject: github.push
     transform:
-      # payload: '{"repo": payload.repository.full_name, "after": payload.after}'
+    #   payload: '{"repo": payload.repository.full_name, "after": payload.after}'
     consumer:
-      deliver_policy: new       # all | new | last
+      deliver_policy: new  # all | new | last
       ack_wait: 30s
-      max_deliver: 5            # -1 for unlimited (then no DLQ)
-      backoff: [1s, 5s, 30s, 2m]   # fewer entries than max_deliver
+      max_deliver: 5  # -1 for unlimited (then no DLQ)
+      backoff: [1s, 5s, 30s, 2m]  # fewer entries than max_deliver
       max_ack_pending: 64
       # After max_deliver failures Trowel attempts a best-effort publish here
       # with Relay-* headers describing the failure, then terminates the
@@ -86,12 +86,6 @@ subjects:
           headers:
             Content-Type: application/json
           sign:
-            hmac:
-              algorithm: sha256
-              header: X-Signature-256
-              prefix: "sha256="
-              secret: ${DEPLOY_HMAC_SECRET}
-              # secret_file: /run/secrets/deploy-hmac
             # ed25519:
             #   signature_header: X-Signature-Ed25519
             #   timestamp_header: X-Signature-Timestamp
@@ -100,6 +94,12 @@ subjects:
             # static:
             #   header: X-Api-Key
             #   secret_file: /run/secrets/deploy-key
+            hmac:
+              algorithm: sha256
+              header: X-Signature-256
+              prefix: "sha256="
+              secret: ${DEPLOY_HMAC_SECRET}
+              # secret_file: /run/secrets/deploy-hmac
       - name: local-script
         command:
           # Payload on stdin. Headers as <env_prefix>NAME env vars, subject as RELAY_SUBJECT.
