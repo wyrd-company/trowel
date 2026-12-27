@@ -135,7 +135,7 @@ jobs:
           FORMAT: ${{ matrix.format }}
           ARCHITECTURE: ${{ matrix.architecture }}
           VERSION: ${{ needs.download.outputs.version }}
-          COMMANDS: "[\"trowel set -o pipefail; trowel -validate -config \\u003c(printf \\u0027nats:\\\\n  url: nats://127.0.0.1:4222\\\\nwebhooks:\\\\n  - path: /smoke\\\\n    subject: smoke.event\\\\n    verify:\\\\n      static:\\\\n        header: X-Smoke\\\\n        secret: smoke\\\\n\\u0027) 2\\u003e\\u00261 | grep -Fq \\u0027\\\"version\\\":\\\"\\u0027\\\"$VERSION\\\"\\u0027\\\"\\u0027\"]"
+          COMMANDS: "[\"trowel set -o pipefail; trowel -validate -config \\u003c(printf \\u0027nats:\\\\n  url: nats://127.0.0.1:4222\\\\nwebhooks:\\\\n  - path: /smoke\\\\n    subject: smoke.event\\\\n    verify:\\\\n      static:\\\\n        header: X-Smoke\\\\n        secret: smoke\\\\n\\u0027) 2\\u003e\\u00261 | grep -F \\u0027\\\"version\\\":\\\"\\u0027\\\"$VERSION\\\"\\u0027\\\"\\u0027 \\u003e/dev/null\"]"
         run: bash .github/actions/intentional-release/linux-packages/install.sh served "$FORMAT" "$ARCHITECTURE" "$VERSION" "$RUNNER_TEMP/staged/github-release" "$COMMANDS"
 
   served-aur:
@@ -155,5 +155,5 @@ jobs:
       - name: Build and install from the AUR
         env:
           VERSION: ${{ needs.download.outputs.version }}
-          COMMANDS: "[\"trowel-bin set -o pipefail; trowel -validate -config \\u003c(printf \\u0027nats:\\\\n  url: nats://127.0.0.1:4222\\\\nwebhooks:\\\\n  - path: /smoke\\\\n    subject: smoke.event\\\\n    verify:\\\\n      static:\\\\n        header: X-Smoke\\\\n        secret: smoke\\\\n\\u0027) 2\\u003e\\u00261 | grep -Fq \\u0027\\\"version\\\":\\\"\\u0027\\\"$VERSION\\\"\\u0027\\\"\\u0027\"]"
+          COMMANDS: "[\"trowel-bin set -o pipefail; trowel -validate -config \\u003c(printf \\u0027nats:\\\\n  url: nats://127.0.0.1:4222\\\\nwebhooks:\\\\n  - path: /smoke\\\\n    subject: smoke.event\\\\n    verify:\\\\n      static:\\\\n        header: X-Smoke\\\\n        secret: smoke\\\\n\\u0027) 2\\u003e\\u00261 | grep -F \\u0027\\\"version\\\":\\\"\\u0027\\\"$VERSION\\\"\\u0027\\\"\\u0027 \\u003e/dev/null\"]"
         run: bash .github/actions/intentional-release/linux-packages/served-aur.sh "$VERSION" "$RUNNER_TEMP/staged/github-release" "$COMMANDS"

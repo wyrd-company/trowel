@@ -37,7 +37,7 @@
         ],
         "keep_staged_files": false,
         "linux_packages": [
-          "trowel set -o pipefail; trowel -validate -config <(printf 'nats:\\n  url: nats://127.0.0.1:4222\\nwebhooks:\\n  - path: /smoke\\n    subject: smoke.event\\n    verify:\\n      static:\\n        header: X-Smoke\\n        secret: smoke\\n') 2>&1 | grep -Fq '\"version\":\"'\"$VERSION\"'\"'"
+          "trowel set -o pipefail; trowel -validate -config <(printf 'nats:\\n  url: nats://127.0.0.1:4222\\nwebhooks:\\n  - path: /smoke\\n    subject: smoke.event\\n    verify:\\n      static:\\n        header: X-Smoke\\n        secret: smoke\\n') 2>&1 | grep -F '\"version\":\"'\"$VERSION\"'\"' >/dev/null"
         ],
         "linux_packages_apt_key": "https://repo.wyrd.foo/pubkey.asc",
         "linux_packages_apt_source": "https://repo.wyrd.foo/apt stable main",
@@ -46,7 +46,7 @@
           "arm64"
         ],
         "linux_packages_aur": [
-          "trowel-bin set -o pipefail; trowel -validate -config <(printf 'nats:\\n  url: nats://127.0.0.1:4222\\nwebhooks:\\n  - path: /smoke\\n    subject: smoke.event\\n    verify:\\n      static:\\n        header: X-Smoke\\n        secret: smoke\\n') 2>&1 | grep -Fq '\"version\":\"'\"$VERSION\"'\"'"
+          "trowel-bin set -o pipefail; trowel -validate -config <(printf 'nats:\\n  url: nats://127.0.0.1:4222\\nwebhooks:\\n  - path: /smoke\\n    subject: smoke.event\\n    verify:\\n      static:\\n        header: X-Smoke\\n        secret: smoke\\n') 2>&1 | grep -F '\"version\":\"'\"$VERSION\"'\"' >/dev/null"
         ],
         "linux_packages_rpm_repository": "https://repo.wyrd.foo/wyrd.repo",
         "linux_packages_secrets": "REPO_WYRD_FOO_PUBLISHER_APP_ID,REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY",
@@ -421,12 +421,12 @@
           "origin": "toha"
         },
         ".github/workflows/publish-linux-packages.yml": {
-          "blob": "16d561733d6fe905807c24320a5a474d8ff5348b",
+          "blob": "0d5da73d75d78ed7a5fb494d0d88aeb64e2bda3e",
           "mode": "100644",
           "origin": "toha"
         },
         ".github/workflows/rehearse.yml": {
-          "blob": "1ca884f2cadd1eee1f95498a7cfa9c4dc6cb0c05",
+          "blob": "c71dee2e722d7edea5c25ec2c9a80894404c1a63",
           "mode": "100644",
           "origin": "toha"
         },
@@ -436,7 +436,7 @@
           "origin": "toha"
         },
         ".github/workflows/smoke.yml": {
-          "blob": "492fee34cfedb16be066cda88b99f17410a57806",
+          "blob": "8cf36a219be032b3cc91e22332a1fd45c510482c",
           "mode": "100644",
           "origin": "toha"
         },
