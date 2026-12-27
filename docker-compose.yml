@@ -25,9 +25,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - >-
-        nats --server nats://nats:4222 stream info EVENTS >/dev/null 2>&1 ||
-        nats --server nats://nats:4222 stream add EVENTS
-        --subjects "github.>,dlq.>" --defaults
+          nats --server nats://nats:4222 stream info EVENTS >/dev/null 2>&1 || nats --server nats://nats:4222 stream add EVENTS --subjects "github.>,dlq.>" --defaults
 
   trowel:
     image: ghcr.io/wyrd-company/trowel:${TROWEL_VERSION:-dev}

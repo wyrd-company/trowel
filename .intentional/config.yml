@@ -4,27 +4,27 @@ settings:
   internal-dependency-bump: patch
 discovery:
   managed-paths:
-  - detector: devcontainer-feature
-    path: features/src/trowel/devcontainer-feature.json
-    release-unit: trowel
-  - detector: go-module
-    path: go.mod
-    release-unit: trowel
+    - detector: devcontainer-feature
+      path: features/src/trowel/devcontainer-feature.json
+      release-unit: trowel
+    - detector: go-module
+      path: go.mod
+      release-unit: trowel
 release-units:
   trowel:
     path: .
     projections:
-    - adapter: go
-      file: go.mod
-      mode: none
-    - adapter: json
-      file: features/src/trowel/devcontainer-feature.json
-      mode: committed
-      pointer: /version
-    - adapter: yaml
-      file: docs/user/docs.yml
-      mode: committed
-      pointer: /products/trowel/version
+      - adapter: go
+        file: go.mod
+        mode: none
+      - adapter: json
+        file: features/src/trowel/devcontainer-feature.json
+        mode: committed
+        pointer: /version
+      - adapter: yaml
+        file: docs/user/docs.yml
+        mode: committed
+        pointer: /products/trowel/version
     tags:
       primary:
         role: primary
@@ -32,12 +32,12 @@ release-units:
   trowel-docs:
     path: docs/user
     depends-on:
-    - trowel
+      - trowel
     projections:
-    - adapter: yaml
-      file: docs.yml
-      mode: committed
-      pointer: /products/trowel/docs-version
+      - adapter: yaml
+        file: docs.yml
+        mode: committed
+        pointer: /products/trowel/docs-version
     tags:
       primary:
         role: primary

@@ -28,12 +28,21 @@ go.work.sum
 .env
 
 # Editor/IDE
-# .idea/
-# .vscode/
+.idea/
+.vscode/
 
 # Build output
 bin/
 dist/
+.task/
+.tmp/
+
+# Local Trowel configuration and credentials
+/config.yml
+/conf.d/
+.env.*
+!/.env.example
+/trowel.env
 
 # CI-built binary the devcontainer Feature tests install
 features/src/trowel/ci-binary/

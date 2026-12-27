@@ -1,5 +1,7 @@
 version: "3"
 
+# CI, hooks and contributor documentation use the tasks defined here.
+
 vars:
   VERSION: '{{.VERSION | default "dev"}}'
   IMAGE: ghcr.io/wyrd-company/trowel
@@ -8,17 +10,53 @@ vars:
   ACTIONLINT: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   FEATURE_BASE_IMAGE: ghcr.io/wyrd-company/devcontainers/base:noble
   FEATURE_STAGE: .tmp/feature-test
+  RUMDL: uvx --from rumdl==0.4.4 rumdl
+  RYL: uvx --from ryl==0.31.0 ryl
+  OPENBAO_VERSION: 2.7.1
 
 tasks:
   default:
     desc: List available tasks
     cmds:
       - task --list
+    silent: true
+
+  setup:
+    desc: Install the development check tools
+    cmds:
+      - go install github.com/evilmartians/lefthook/v2@v2.3.3
+      - npm install --global --prefix "$HOME/.local" --ignore-scripts @devcontainers/cli@0.89.0 @wyrd-company/intentional@0.6.4
+      - node "$HOME/.local/lib/node_modules/@wyrd-company/intentional/install.js"
+      - task: setup:openbao
+
+  setup:openbao:
+    desc: Install the pinned Linux OpenBao binary in ~/.local/bin
+    cmds:
+      - |
+          set -eu
+          archive="openbao_{{.OPENBAO_VERSION}}_linux_$(go env GOHOSTARCH).tar.gz"
+          url="https://github.com/openbao/openbao/releases/download/v{{.OPENBAO_VERSION}}"
+          temp_dir=$(mktemp -d)
+          trap 'rm -rf "$temp_dir"' EXIT
+          cd "$temp_dir"
+          curl --fail --silent --show-error --location --remote-name "$url/$archive"
+          curl --fail --silent --show-error --location --remote-name "$url/checksums.txt"
+          grep "  $archive\$" checksums.txt | sha256sum --check --strict
+          tar -xzf "$archive" bao
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 bao "$HOME/.local/bin/bao"
+
+  hooks:install:
+    desc: Install Lefthook hooks
+    cmds:
+      - lefthook install
 
   format:
-    desc: Format Go sources
+    desc: Format Go, Markdown, and YAML
     cmds:
       - gofmt -w .
+      - '{{.RYL}} format .'
+      - '{{.RUMDL}} fmt .'
 
   format:check:
     desc: Fail when Go sources are not formatted
@@ -31,18 +69,49 @@ tasks:
       - go vet ./...
 
   lint:
-    desc: Vet and check formatting
-    deps: [ vet, format:check ]
+    desc: Check Go, Markdown, and YAML without changing files
+    deps: [vet, format:check]
+    cmds:
+      - '{{.RUMDL}} check .'
+      - '{{.RYL}} check .'
+      - '{{.RYL}} format --check .'
+
+  lint:commit-msg:
+    desc: Check a Conventional Commit message file
+    # Lefthook passes the message path as the first argument after --.
+    cmds:
+      - |
+          set -- {{.CLI_ARGS}}
+          if [ "$#" -ne 1 ]; then
+            echo "Usage: task lint:commit-msg -- <message-file>" >&2
+            exit 1
+          fi
+          subject=$(sed -n '1p' "$1")
+          if ! printf '%s\n' "$subject" | grep -Eq \
+            -e '^((fixup|squash|amend)! )?[[:alpha:]][[:alnum:]-]*(\([^()[:space:]]+\))?!?: [^[:space:]].*$' \
+            -e '^Merge (branch|branches|commit|commits|tag|tags|remote-tracking branch(es)?|pull request) .+$' \
+            -e '^(Revert|Reapply) ".+"$'; then
+            echo "Use a Conventional Commit subject, such as fix(relay): retry delivery." >&2
+            exit 1
+          fi
 
   test:
-    desc: Run all tests (OpenBao tests skip without bao)
+    desc: Run the full Go suite, including the OpenBao tests
+    preconditions:
+      - sh: command -v "${TROWEL_BAO:-bao}" >/dev/null
+        msg: Install OpenBao with task setup:openbao, or point TROWEL_BAO at the executable.
     cmds:
-      - go test ./...
+      - go test -count=1 ./...
+
+  test:one:
+    desc: Run one Go test with a package and -run pattern passed after --
+    cmds:
+      - go test -count=1 -v {{.CLI_ARGS}}
 
   test:ci:
-    desc: Run uncached tests and fail if the OpenBao tests were skipped
+    desc: Run the full Go suite for CI
     cmds:
-      - bash scripts/test-ci.sh
+      - task: test
 
   build:
     desc: Build the binary into bin/
@@ -59,21 +128,23 @@ tasks:
   scripts:check:
     desc: Check release automation scripts
     cmds:
-      - find scripts packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
+      - find packaging features .github/actions -name '*.sh' -print0 | xargs -0 -n 1 bash -n
 
   feature:metadata:check:
     desc: Check the Feature installs after the Ansible and OpenBao Agent Features
     cmds:
       - >-
-        jq -e '.installsAfter
-        | index("ghcr.io/wyrd-company/devcontainers/ansible") != null
-        and index("ghcr.io/wyrd-company/devcontainers/openbao-agent") != null'
-        features/src/trowel/devcontainer-feature.json >/dev/null
+          jq -e '.installsAfter | index("ghcr.io/wyrd-company/devcontainers/ansible") != null and index("ghcr.io/wyrd-company/devcontainers/openbao-agent") != null' features/src/trowel/devcontainer-feature.json >/dev/null
 
   workflows:check:
     desc: Validate GitHub Actions workflows
     cmds:
       - '{{.ACTIONLINT}}'
+
+  intent:add:
+    desc: Record a release intent using the arguments passed after --
+    cmds:
+      - intentional add {{.CLI_ARGS}}
 
   intentional:check:
     desc: Validate intentional config and pending intents
@@ -81,11 +152,11 @@ tasks:
       # The first release tag is the baseline. Until it exists, check reports
       # a missing baseline, so status validates the config and intents instead.
       - |
-        if [ -n "$(git tag --list '[0-9]*.[0-9]*.[0-9]*')" ]; then
-          intentional check
-        else
-          intentional status
-        fi
+          if [ -n "$(git tag --list '[0-9]*.[0-9]*.[0-9]*')" ]; then
+            intentional check
+          else
+            intentional status
+          fi
 
   docs:generate:
     desc: Regenerate docs/user/reference/ and docs/user/examples/config.example.yml from source and metadata
@@ -99,10 +170,13 @@ tasks:
       - go run ./internal/docscheck
 
   check:
-    desc: Run all repository checks
+    desc: Run all checks in the CI workflow
+    deps: [check:repository, check:container, check:feature]
+
+  check:repository:
+    desc: Check source, docs, workflows, release configuration, and Go tests
     deps:
-      - vet
-      - format:check
+      - lint
       - build
       - docs:check
       - release:check
@@ -110,14 +184,37 @@ tasks:
       - feature:metadata:check
       - workflows:check
       - intentional:check
-      - task: '{{default "test" .TEST_TASK}}'
+      - test
+
+  check:container:
+    desc: Build the Compose image and verify Trowel becomes healthy
+    cmds:
+      - |
+          set -eu
+          compose() {
+            docker compose --project-name "trowel-check-$$" \
+              --file docker-compose.yml --file .config/compose.check.yml "$@"
+          }
+          trap 'compose down --volumes --rmi local' EXIT
+          if ! compose up --build --wait --wait-timeout 90; then
+            compose logs --no-color
+            exit 1
+          fi
+          container_id=$(compose ps -q trowel)
+          compose ps trowel
+          test "$(docker inspect --format '{{"{{"}}.State.Health.Status{{"}}"}}' "$container_id")" = healthy
+
+  check:feature:
+    desc: Run the Dev Container Feature checks
+    cmds:
+      - task: feature:test
+      - task: feature:runtime
+      - task: feature:root-isolation
 
   ci:
-    desc: Run all checks and require the OpenBao tests to execute
+    desc: Run the repository checks with OpenBao tests required
     cmds:
-      - task: check
-        vars:
-          TEST_TASK: test:ci
+      - task: check:repository
 
   release:check:
     desc: Validate the GoReleaser configuration
@@ -134,28 +231,23 @@ tasks:
     run: once
     cmds:
       - >-
-        CGO_ENABLED=0 GOOS=linux GOARCH=amd64
-        go build -trimpath -ldflags="{{.LDFLAGS}}"
-        -o features/src/trowel/ci-binary/trowel ./cmd/trowel
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="{{.LDFLAGS}}" -o features/src/trowel/ci-binary/trowel ./cmd/trowel
 
   feature:test:
     desc: Run the devcontainer Feature tests (needs Docker and the devcontainer CLI)
-    deps: [ feature:binary ]
+    deps: [feature:binary]
     cmds:
       # stage.sh leaves installsAfter entries that are not yet published out of
       # the test copy; the devcontainer CLI refuses to build with them.
       - features/test/trowel/stage.sh {{.FEATURE_STAGE}}
       - >-
-        devcontainer features test --project-folder {{.FEATURE_STAGE}}
-        --features trowel --skip-scenarios --skip-duplicated
-        --base-image {{.FEATURE_BASE_IMAGE}}
+          devcontainer features test --project-folder {{.FEATURE_STAGE}} --features trowel --skip-scenarios --skip-duplicated --base-image {{.FEATURE_BASE_IMAGE}}
       - >-
-        devcontainer features test --project-folder {{.FEATURE_STAGE}}
-        --features trowel --skip-autogenerated --skip-duplicated
+          devcontainer features test --project-folder {{.FEATURE_STAGE}} --features trowel --skip-autogenerated --skip-duplicated
 
   feature:runtime:
     desc: Run the Feature under s6-overlay against the Compose NATS image (needs Docker Compose)
-    deps: [ feature:binary ]
+    deps: [feature:binary]
     cmds:
       - BASE_IMAGE={{.FEATURE_BASE_IMAGE}} features/test/trowel/runtime.sh
 
@@ -164,8 +256,8 @@ tasks:
     deps:
       - for:
           matrix:
-            BASE: [ noble, resolute ]
-            ACCOUNT: [ vscode, root ]
+            BASE: [noble, resolute]
+            ACCOUNT: [vscode, root]
         task: feature:root-isolation:case
         vars:
           BASE: '{{.ITEM.BASE}}'
@@ -173,7 +265,7 @@ tasks:
 
   feature:root-isolation:case:
     internal: true
-    deps: [ feature:binary ]
+    deps: [feature:binary]
     cmds:
       - BASE_IMAGE=ghcr.io/wyrd-company/devcontainers/base:{{.BASE}} features/test/trowel/root-isolation.sh {{.ACCOUNT}}
 
@@ -186,6 +278,19 @@ tasks:
     desc: Build the container image
     cmds:
       - docker build --build-arg VERSION={{.VERSION}} -t {{.IMAGE}}:{{.VERSION}} .
+
+  dev:
+    desc: Run NATS and rebuild Trowel when source or build inputs change
+    watch: true
+    sources:
+      - cmd/**/*.go
+      - internal/**/*.go
+      - go.mod
+      - go.sum
+      - Dockerfile
+      - docker-compose.yml
+    cmds:
+      - docker compose up --build --wait
 
   up:
     desc: Start NATS and the relay with docker compose

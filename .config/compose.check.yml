@@ -1,0 +1,7 @@
+# Run the health check without binding host ports or replacing the development image.
+services:
+  nats:
+    ports: !reset []
+  trowel:
+    image: !reset null
+    ports: !reset []

@@ -20,8 +20,7 @@ builds:
       - -trimpath
     ldflags:
       - >-
-        -s -w
-        -X github.com/wyrd-company/trowel/internal/app.Version={{ .Version }}
+          -s -w -X github.com/wyrd-company/trowel/internal/app.Version={{ .Version }}
 
 archives:
   - id: archives
@@ -30,8 +29,7 @@ archives:
     formats:
       - tar.gz
     name_template: >-
-      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_
-      {{- if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_ {{- if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}
     files:
       - LICENSE
       - README.md
@@ -53,8 +51,7 @@ nfpms:
     license: Apache-2.0
     bindir: /usr/bin
     file_name_template: >-
-      {{ .PackageName }}_{{ .Version }}_{{ .Os }}_
-      {{- if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}
+      {{ .PackageName }}_{{ .Version }}_{{ .Os }}_ {{- if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}
     contents:
       - src: LICENSE
         dst: /usr/share/licenses/trowel/LICENSE

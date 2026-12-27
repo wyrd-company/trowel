@@ -1,0 +1,3 @@
+$schema: https://refinery.systems/ontology/term
+title: Webhook
+description: An incoming HTTP POST that Trowel publishes to a JetStream subject. Trowel verifies the request when verification is configured.

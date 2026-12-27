@@ -22,10 +22,7 @@ products:
     docs-version: 0.1.3
     tagline: Relay webhooks into NATS JetStream, and JetStream messages back out.
     blurb: >-
-      A small Go service that verifies and transforms incoming webhooks, publishes
-      them to JetStream with an acknowledgement, and delivers JetStream messages to
-      HTTP endpoints or commands with retries, signing, and dead-lettering. Secrets
-      can come from OpenBao or Vault over https or a unix socket.
+      A small Go service that verifies and transforms incoming webhooks, publishes them to JetStream with an acknowledgement, and delivers JetStream messages to HTTP endpoints or commands with retries, signing, and dead-lettering. Secrets can come from OpenBao or Vault over https or a unix socket.
     status: preview
     category: Agent Infrastructure
     order: 8
